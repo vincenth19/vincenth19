@@ -85,7 +85,6 @@ export function createRenderer(canvas, colors) {
 	let glyphT = null;
 	let atlasTex = null;
 	let lut = null;
-	let edges = null;
 
 	const cam = new Float32Array(9);
 	const obj = new Float32Array(9);
@@ -110,7 +109,6 @@ export function createRenderer(canvas, colors) {
 			ch = nch;
 			const a = makeAtlas(cw, ch);
 			lut = a.lut;
-			edges = a.edges;
 			if (atlasTex) gl.deleteTexture(atlasTex);
 			atlasTex = gl.createTexture();
 			gl.bindTexture(gl.TEXTURE_2D, atlasTex);
@@ -214,12 +212,9 @@ export function createRenderer(canvas, colors) {
 		gl.activeTexture(gl.TEXTURE0);
 		gl.bindTexture(gl.TEXTURE_2D, sceneT.tex);
 		gl.uniform1i(g.uScene, 0);
-		gl.uniform2f(g.uCellPx, cw, ch);
 		gl.uniform1iv(g.uLut, lut);
-		gl.uniform1iv(g.uEdge, edges);
 		gl.uniform1f(g.uFocusId, v.focus >= 0 ? v.focus + 2 : -1);
 		gl.uniform1f(g.uAccent, v.accent);
-		gl.uniform1f(g.uEdges, v.edges ?? 0);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 
 		// 3. the characters, at full resolution

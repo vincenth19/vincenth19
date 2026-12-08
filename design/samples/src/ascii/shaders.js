@@ -101,9 +101,9 @@ vec2 steps(vec3 p, float focus) {
 
 // Contact: a ring, standing.
 vec2 ring(vec3 p) {
-	vec3 q = p - vec3(0.0, FLOOR + 0.98, 0.0);
-	vec2 t = vec2(length(q.xy) - 0.84, q.z);
-	return vec2(length(t) - 0.14, 0.0);
+	vec3 q = p - vec3(0.0, FLOOR + 0.92, 0.0);
+	vec2 t = vec2(length(q.xy) - 0.79, q.z);
+	return vec2(length(t) - 0.13, 0.0);
 }
 
 // x: distance, y: part of the dominant shape
@@ -169,7 +169,7 @@ float occlusion(vec3 p, vec3 n) {
 	return clamp(1.0 - 1.9 * o, 0.0, 1.0);
 }
 
-// x: light, y: depth (0..1), z: id (0 none, 1 floor, 2+ part), w: object coverage
+// x: light, z: id (0 none, 1 floor, 2+ a part of the object)
 vec4 shade(vec2 px) {
 	vec2 d = px - uCenter;
 	vec3 rd = normalize(uCam * vec3(d, uFocal));
@@ -203,7 +203,7 @@ vec4 shade(vec2 px) {
 		float fill = max(dot(n, vec3(0.72, 0.28, 0.63)), 0.0);
 		float l = (0.08 + 0.07 * n.y + 0.2 * fill + 0.1 * fre) * ao + k * sh * (0.85 * dif + 0.9 * spe);
 		l = 1.0 - exp(-1.2 * l);
-		return vec4(l, clamp((tObj - 3.5) / 5.0, 0.0, 1.0), 2.0 + part.y, 1.0);
+		return vec4(l, 0.0, 2.0 + part.y, 1.0);
 	}
 
 	if (rd.y < 0.0) {
@@ -229,10 +229,8 @@ void main() {
 	vec4 c = shade(base + uCellPx * vec2(0.625, 0.875));
 	vec4 e = shade(base + uCellPx * vec2(0.125, 0.625));
 	float light = (a.x + b.x + c.x + e.x) * 0.25;
-	float cov = (a.w + b.w + c.w + e.w) * 0.25;
 	float id = max(max(a.z, b.z), max(c.z, e.z));
-	float depth = min(min(a.w > 0.0 ? a.y : 1.0, b.w > 0.0 ? b.y : 1.0), min(c.w > 0.0 ? c.y : 1.0, e.w > 0.0 ? e.y : 1.0));
-	outColor = vec4(light, depth, id / 255.0, cov);
+	outColor = vec4(light, 0.0, id / 255.0, 1.0);
 }`;
 
 export const GLYPH = `#version 300 es
@@ -240,55 +238,22 @@ precision highp float;
 precision highp int;
 
 uniform sampler2D uScene;
-uniform vec2 uCellPx;
 uniform int uLut[48];       // light (0..47) -> glyph, by measured ink
-uniform int uEdge[4];       // edge glyphs: flat, rising, upright, falling
 uniform float uFocusId;     // id of the focused part, or -1
 uniform float uAccent;      // 0..1 how strongly the focused part is lit in the accent
-uniform float uEdges;       // 1: draw silhouettes with line glyphs
 
 out vec4 outColor;
 
-float covAt(ivec2 c, ivec2 sz) {
-	c = clamp(c, ivec2(0), sz - 1);
-	return texelFetch(uScene, c, 0).a;
-}
-
 void main() {
-	ivec2 c = ivec2(gl_FragCoord.xy);
-	ivec2 sz = textureSize(uScene, 0);
-	vec4 s = texelFetch(uScene, c, 0);
+	vec4 s = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0);
 	float id = floor(s.z * 255.0 + 0.5);
 	if (id < 0.5) { outColor = vec4(0.0); return; }
 
 	float light = clamp(s.x, 0.0, 1.0);
-	float glyph;
-	float tone;
 
-	// silhouette direction, from the object's coverage around this cell
-	float tl = covAt(c + ivec2(-1, 1), sz), t = covAt(c + ivec2(0, 1), sz), tr = covAt(c + ivec2(1, 1), sz);
-	float l = covAt(c + ivec2(-1, 0), sz), r = covAt(c + ivec2(1, 0), sz);
-	float bl = covAt(c + ivec2(-1, -1), sz), b = covAt(c + ivec2(0, -1), sz), br = covAt(c + ivec2(1, -1), sz);
-	float gx = (tr + 2.0 * r + br) - (tl + 2.0 * l + bl);
-	float gy = (tl + 2.0 * t + tr) - (bl + 2.0 * b + br);
-	vec2 g = vec2(gx / uCellPx.x, gy / uCellPx.y) * uCellPx.y;
-	float mag = length(g);
-
-	bool edge = uEdges > 0.5 && s.a > 0.2 && s.a < 0.95 && mag > 1.1;
-	if (edge) {
-		// the edge runs across the gradient
-		float ang = atan(g.y, g.x);
-		float k = mod(floor((ang + 3.14159265 / 8.0) / (3.14159265 / 4.0)), 4.0);
-		// gradient along x -> the edge is vertical, and so on
-		int e = k == 0.0 ? uEdge[2] : (k == 1.0 ? uEdge[3] : (k == 2.0 ? uEdge[0] : uEdge[1]));
-		glyph = float(e);
-		tone = 0.5 + 0.5 * light;
-	} else {
-		int li = int(clamp(light, 0.0, 1.0) * 47.0 + 0.5);
-		glyph = float(uLut[li]);
-		tone = id < 1.5 ? 0.0 : 0.38 + 0.62 * light;
-	}
-	if (id < 1.5) tone = 0.0;
+	int li = int(light * 47.0 + 0.5);
+	float glyph = float(uLut[li]);
+	float tone = id < 1.5 ? 0.0 : 0.38 + 0.62 * light;
 
 	float accent = (uFocusId >= 0.0 && id == uFocusId) ? uAccent : 0.0;
 	outColor = vec4(glyph / 255.0, tone, accent, 1.0);
@@ -317,6 +282,6 @@ void main() {
 	ivec2 loc = px - cell * uCell;
 	float a = texelFetch(uAtlas, ivec2(idx * uCell.x + loc.x, loc.y), 0).r;
 	vec3 col = mix(uLow, uInk, g.g);
-	col = mix(col, uAccentCol, g.b);
+	col = mix(col, uAccentCol * (0.55 + 0.45 * g.g), g.b);
 	outColor = vec4(mix(uBg, col, a), 1.0);
 }`;

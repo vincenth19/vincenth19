@@ -25,9 +25,9 @@ uniform vec3 uLight;    // slab-local px; z is the height in front of the slab
 uniform vec2 uSlab;     // slab width, height
 uniform float uK;       // smooth-min radius
 uniform float uR0;      // depth at which the liquid reads as fully round
-uniform vec3 uC0;       // body
-uniform vec3 uC1;       // mid
-uniform vec3 uC2;       // sheen / lit rim
+uniform vec3 uC0;       // shade rim
+uniform vec3 uC1;       // body
+uniform vec3 uC2;       // lit streak
 uniform vec3 uC3;       // specular
 uniform float uTime;
 uniform float uWave;    // ripple wavenumber, per px along a capsule
@@ -53,12 +53,6 @@ float field(vec2 p) {
 		d = smin(d, cap(p, uP[2 * i], uP[2 * i + 1]), uK);
 	}
 	return d;
-}
-float bayer(vec2 c) {
-	ivec2 a = ivec2(mod(c, 4.0));
-	int i = a.x + a.y * 4;
-	const float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-	return (m[i] + 0.5) / 16.0;
 }
 void main() {
 	vec2 ci = vec2(floor(gl_FragCoord.x), uGridH - 1.0 - floor(gl_FragCoord.y));
@@ -96,7 +90,7 @@ void main() {
 	// one cell in from the lit edge, and a small hot spot inside the streak
 	vec3 col = uC1;
 	if (lean < -0.4 && t < 0.5) col = uC0;
-	else if (spec > 0.6 && t > 0.78) col = uC3;
+	else if (spec > 0.7 && t > 0.86) col = uC3;
 	else if (lean > 0.3 && lean < 0.9 && t > 0.14) col = uC2;
 	o = vec4(col, 1.0);
 }`;
@@ -192,7 +186,7 @@ export function createLiquid(canvas, palette) {
 			gl.uniform2f(u.uSlab, slabW, slabH);
 			gl.uniform1f(u.uK, cell * 2.6);
 			gl.uniform1f(u.uR0, cell * 2.6);
-			gl.uniform1f(u.uWave, 6.2832 / (cell * 12));
+			gl.uniform1f(u.uWave, 6.2832 / (cell * 22));
 		},
 		draw(lx, ly, lz, time) {
 			gl.uniform3f(u.uLight, lx, ly, lz);

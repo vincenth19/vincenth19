@@ -96,7 +96,7 @@ function layout() {
 
 	shift = phone ? 0 : -0.3;
 	place = phone ? 0.02 : -0.03;
-	const share = phone ? 0.54 : 0.6; // of the height the stone takes
+	const share = phone ? 0.72 : 0.6; // of the height the stone takes (on a phone it fills its band)
 	tanY = (H + P) / share / 2 / CAM_DIST;
 	tanX = tanY * (rw / rh); // the drawn canvas, a little larger than the stage
 	placeArrows();
@@ -337,10 +337,12 @@ function placeArrows() {
 	const k = pxCss;
 	const y = (rh - ys / 4) * k;
 	monoWidth = (maxX - minX) * k;
-	const gap = phone ? 30 : 40;
+	const gap = phone ? 26 : 40;
+	// on a phone the stone sits by the screen's edge: the arrows stay on it
+	const edge = 24 + (phone ? 4 : 0);
 	stage.style.setProperty('--arrow-y', `${y}px`);
-	stage.style.setProperty('--arrow-l', `${minX * k - gap}px`);
-	stage.style.setProperty('--arrow-r', `${maxX * k + gap}px`);
+	stage.style.setProperty('--arrow-l', `${Math.max(edge, minX * k - gap)}px`);
+	stage.style.setProperty('--arrow-r', `${Math.min(cssW - edge, maxX * k + gap)}px`);
 	// the top of the stone, so the desktop text can start level with it
 	project(0, H, W);
 	document.documentElement.style.setProperty('--stone-top', `${(rh - proj[1]) * k}px`);

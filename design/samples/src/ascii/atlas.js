@@ -11,10 +11,9 @@ export const MONO =
 // Index 0 is the blank. The ramp leans on quiet marks; heavy ones are kept
 // for the few cells where the light is strongest.
 const RAMP = [' ', '.', ':', '-', '=', '+', '*', '#', '@'];
-const EDGES = ['-', '/', '|', '\\'];
 
 export function makeAtlas(cw, ch) {
-	const chars = [...RAMP, ...EDGES];
+	const chars = RAMP;
 	const canvas = document.createElement('canvas');
 	canvas.width = cw * chars.length;
 	canvas.height = ch;
@@ -58,6 +57,5 @@ export function makeAtlas(cw, ch) {
 		}
 		lut[k] = best;
 	}
-	const edges = new Int32Array(EDGES.map((_, i) => RAMP.length + i));
-	return { canvas, lut, edges, count: chars.length };
+	return { canvas, lut };
 }

@@ -401,6 +401,3 @@ canvas.addEventListener('webglcontextlost', (e) => {
 });
 
 boot();
-
-// for the screenshot harness: step the pour by hand
-window.__drip = { sim, geo, select, view };

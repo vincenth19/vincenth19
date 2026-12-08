@@ -1,7 +1,8 @@
 /**
  * The pour, in slab-local CSS px (origin at the slab's top-left, y down).
- * Not a fluid solver: a few streams fall from above and land on the top edge,
- * where a film spreads to both ends; beads ride the film to the corners, run
+ * Not a fluid solver: two pours come and go from above and land on the top
+ * edge, where a film spreads to both ends and lets short drips over the front;
+ * beads ride the film to the corners, run
  * down the sides with a stick-slip pace, gather into a drop under each bottom
  * corner, and that drop sags, necks and falls. Everything is a tapered capsule
  * handed to the renderer; nothing is allocated after start.
@@ -25,7 +26,7 @@ export function createSim() {
 	const streams = [0, 1].map((i) => ({
 		u: 0.5,
 		w: 1,
-		main: true,
+		breathe: i === 1, // the wide pour swells and thins slowly
 		// each pour comes and goes: [on min, on max, off min, off max] in seconds
 		pulse: i === 0 ? [9, 13, 8, 13] : [18, 26, 3, 6],
 		poured: 0,
@@ -129,9 +130,7 @@ export function createSim() {
 		}
 	}
 
-	let fallen = 0;
 	function spawnDrop(x, y, vy, r) {
-		fallen++;
 		for (const d of drops) {
 			if (d.live) continue;
 			d.live = true;
@@ -162,7 +161,7 @@ export function createSim() {
 					s.head = filmY();
 					s.landed = true;
 					s.impact = 1;
-					if (s.main && s.poured === 0) {
+					if (s.poured === 0) {
 						spawnBead(s, 0, true);
 						spawnBead(s, 1, true);
 					}
@@ -173,11 +172,11 @@ export function createSim() {
 			if (s.landed) {
 				s.grow = Math.min(s.grow + (phone ? 70 : 95) * flow * dt, W * 1.2);
 				if (!s.stopping) {
-					s.spawn += dt * (s.main ? 0.15 : 0.06) * (1 + 3 * boost);
+					s.spawn += dt * 0.15 * (1 + 3 * boost);
 					while (s.spawn >= 1) {
 						s.spawn -= 1;
 						const near = s.u < 0.5 ? 0 : 1;
-						spawnBead(s, Math.random() < (s.main ? 0.8 : 0.5) ? near : 1 - near);
+						spawnBead(s, Math.random() < 0.8 ? near : 1 - near);
 					}
 				}
 			}
@@ -313,8 +312,9 @@ export function createSim() {
 		for (const s of streams) {
 			if (!s.enabled || !s.on) continue;
 			const x = s.u * W;
-			// the main pour breathes slowly; the others just waver
-			const breath = s.pulse ? 1 + 0.05 * Math.sin(t * 0.9 + s.ph * 2) : 1 + 0.22 * Math.sin(t * 0.7 + s.ph) + 0.06 * Math.sin(t * 1.9 + s.ph * 3);
+			const breath = s.breathe
+				? 1 + 0.22 * Math.sin(t * 0.7 + s.ph) + 0.06 * Math.sin(t * 1.9 + s.ph * 3)
+				: 1 + 0.05 * Math.sin(t * 0.9 + s.ph * 2);
 			const k = s.w * breath * br;
 			const ra = c * 3.4 * k;
 			const rb = c * 1.9 * k;
@@ -322,7 +322,7 @@ export function createSim() {
 			const head = s.head;
 			if (head <= tail) continue;
 			const wob = Math.sin(t * 0.33 + s.ph) * 0.35 * c;
-			out.cap(x + wob, tail, x, head, ra, rb, 0.22 * c * s.w, 5 * (1 + 0.6 * boost));
+			out.cap(x + wob, tail, x, head, ra, rb, 0.3 * c * s.w, 5 * (1 + 0.6 * boost));
 			if (!s.landed) out.cap(x, head, x, head, rb * 1.2, rb * 1.2);
 			// two glugs sliding down the stream
 			if (s.landed) {
@@ -407,18 +407,9 @@ export function createSim() {
 		step,
 		emit,
 		time: () => t,
-		_dbg: () => ({
-			beads: beads.filter((b) => b.live).map((b) => b.mode + ':' + b.side + ':' + Math.round(b.mode ? b.y : b.x)).join(' '),
-			pend: pend.map((p) => (p.on ? p.fill.toFixed(2) + (p.stretching ? 's' : '') : '-')).join(' '),
-			drops: drops.filter((d) => d.live).length,
-			fallen,
-			streams: streams.map((s) => [s.u, s.on, s.landed, Math.round(s.grow)].join('/')).join(' '),
-			W,
-			trail: trail.map(Math.round).join(','),
-		}),
 		surge() {
 			boost = 1;
-			for (const s of streams) if (s.main && s.landed) spawnBead(s, Math.random() < 0.5 ? 0 : 1);
+			for (const s of streams) if (s.landed && !s.stopping) spawnBead(s, Math.random() < 0.5 ? 0 : 1);
 		},
 		/** Run time forward to a settled pour, for the still version. */
 		settle(seconds) {

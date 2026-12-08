@@ -31,13 +31,16 @@ let section = SECTIONS.includes(location.hash.slice(1)) ? location.hash.slice(1)
 let preview = null; // a hovered tab shows its object before it is chosen
 let focus = -1; // the hovered project or job
 
-const DBG = new URLSearchParams(location.search);
-const SPIN = DBG.has('yaw') ? 0 : (Math.PI * 2) / 56; // one turn a minute, near enough
+const SPIN = (Math.PI * 2) / 56; // one turn a minute, near enough
 const ELEV = 0.34;
+// the turn each object is shown at when its section opens
+const POSE = { projects: 0.75, writing: -0.4, resume: 0.3, contact: 0.55 };
+const TAU = Math.PI * 2;
 
 const a = {
-	yaw: -0.5,
-	vel: 0, // extra turn from a drag or a section change, decays
+	yaw: POSE[section],
+	goal: null, // a yaw being turned to, after a section opens
+	vel: 0, // extra turn from a drag, decays
 	elev: ELEV,
 	elevT: ELEV,
 	tilt: 0,
@@ -46,7 +49,6 @@ const a = {
 	shown: -1, // the part that is lifted
 	lift: 0,
 };
-if (DBG.has('yaw')) a.yaw = Number(DBG.get('yaw'));
 a.w.fill(0);
 a.w[SECTIONS.indexOf(section)] = 1;
 
@@ -55,7 +57,7 @@ const view = {
 	yaw: 0, elev: ELEV,
 	w0: 1, w1: 0, w2: 0, w3: 0, dom: 0,
 	focus: -1, lift: 0, accent: 0,
-	floor: 0.34, curl: DBG.has('curl') ? Number(DBG.get('curl')) : 3.3, edges: new URLSearchParams(location.search).has('edges') ? 1 : 0,
+	floor: 0.34, curl: 3.3,
 };
 
 let dirty = true;
@@ -78,7 +80,11 @@ function select(s, moveFocus = false) {
 		history.replaceState(null, '', `#${s}`);
 	} catch {}
 	setFocus(-1);
-	if (!reduce.matches) a.vel += 0.9;
+	// the object turns to show the new shape at its best side, the short way
+	const g = POSE[s] + TAU * Math.round((a.yaw - POSE[s]) / TAU);
+	a.vel = 0;
+	if (reduce.matches) a.yaw = g;
+	else a.goal = g;
 	wake();
 }
 
@@ -143,6 +149,7 @@ canvas.addEventListener('pointerdown', (e) => {
 	lastY = e.clientY;
 	lastT = e.timeStamp;
 	a.vel = 0;
+	a.goal = null;
 	canvas.setPointerCapture(e.pointerId);
 	canvas.classList.add('dragging');
 	wake();
@@ -198,8 +205,8 @@ function measure() {
 	view.dpr = dpr;
 	if (phone) {
 		view.cx = cssW * 0.5;
-		view.cy = cssH * 0.53;
-		view.size = Math.min(cssW * 0.86, cssH * 0.92);
+		view.cy = cssH * 0.5;
+		view.size = Math.min(cssW * 1.02, cssH * 0.98);
 	} else {
 		view.cx = cssW * 0.53;
 		view.cy = cssH * 0.47;
@@ -208,7 +215,11 @@ function measure() {
 	dirty = true;
 	wake();
 }
-if (renderer) new ResizeObserver(measure).observe(stage);
+if (renderer) {
+	new ResizeObserver(measure).observe(stage);
+	// a zoom or a move to another screen changes the pixel ratio, not the box
+	addEventListener('resize', measure);
+}
 
 // ---- loop ----------------------------------------------------------------
 
@@ -226,7 +237,14 @@ function step(dt) {
 	let busy = dragging;
 
 	// the turn
-	if (!dragging) {
+	if (dragging) {
+		// the pointer turns it
+	} else if (a.goal !== null) {
+		a.goal += SPIN * dt;
+		a.yaw += (a.goal - a.yaw) * ease(dt, 0.42);
+		if (Math.abs(a.goal - a.yaw) < 0.002) a.goal = null;
+		busy = true;
+	} else {
 		a.yaw += (still ? 0 : SPIN) * dt + a.vel * dt;
 		a.vel *= Math.exp(-dt * 1.9);
 		if (Math.abs(a.vel) < 0.002) a.vel = 0;
@@ -239,7 +257,7 @@ function step(dt) {
 
 	// the shape: weights ease to the chosen (or hovered) section
 	const want = SECTIONS.indexOf(preview ?? section);
-	const kw = still ? 1 : ease(dt, 0.3);
+	const kw = still ? 1 : ease(dt, 0.42);
 	let sum = 0;
 	for (let i = 0; i < 4; i++) {
 		const t = i === want ? 1 : 0;
