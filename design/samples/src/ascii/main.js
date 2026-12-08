@@ -3,7 +3,7 @@ import { createRenderer } from './renderer.js';
 const SECTIONS = ['projects', 'writing', 'resume', 'contact'];
 const LABEL = {
 	projects: 'Three stacked slabs, one per project, drawn in characters',
-	writing: 'A sheet of paper with its end rolled up, drawn in characters',
+	writing: 'A blank sheet of paper, its far end curling up, drawn in characters',
 	resume: 'Five steps, one per job, the newest the highest, drawn in characters',
 	contact: 'A standing ring, drawn in characters',
 };
@@ -75,6 +75,7 @@ function select(s, moveFocus = false) {
 		if (on && moveFocus) t.focus();
 	}
 	for (const p of panels) p.hidden = p.id !== `p-${s}`;
+	panels[0].parentElement.classList.add('live'); // the words rise in from now on
 	canvas.setAttribute('aria-label', LABEL[s]);
 	try {
 		history.replaceState(null, '', `#${s}`);

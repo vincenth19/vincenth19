@@ -93,7 +93,7 @@ vec2 steps(vec3 p, float focus) {
 		float hh = 0.17 + fi * 0.145;
 		float lift = focus == job ? uLift * 0.12 : 0.0;
 		vec3 q = p - vec3(-0.86 + fi * 0.43, FLOOR + hh + lift, 0.0);
-		float d = sdBox(q, vec3(0.2, hh, 0.56), 0.025);
+		float d = sdBox(q, vec3(0.195, hh, 0.48), 0.025);
 		if (d < res.x) res = vec2(d, job);
 	}
 	return res;
