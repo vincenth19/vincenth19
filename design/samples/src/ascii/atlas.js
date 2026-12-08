@@ -13,9 +13,8 @@ export const MONO =
 const RAMP = [' ', '.', ':', '-', '=', '+', '*', '#', '@'];
 
 export function makeAtlas(cw, ch) {
-	const chars = RAMP;
 	const canvas = document.createElement('canvas');
-	canvas.width = cw * chars.length;
+	canvas.width = cw * RAMP.length;
 	canvas.height = ch;
 	const ctx = canvas.getContext('2d', { willReadFrequently: true });
 	ctx.fillStyle = '#000';
@@ -26,8 +25,8 @@ export function makeAtlas(cw, ch) {
 	ctx.font = `${size}px ${MONO}`;
 	ctx.textAlign = 'center';
 	ctx.textBaseline = 'middle';
-	for (let i = 1; i < chars.length; i++) {
-		ctx.fillText(chars[i], i * cw + cw / 2, ch / 2 + size * 0.04);
+	for (let i = 1; i < RAMP.length; i++) {
+		ctx.fillText(RAMP[i], i * cw + cw / 2, ch / 2 + size * 0.04);
 	}
 
 	// measured ink per ramp glyph

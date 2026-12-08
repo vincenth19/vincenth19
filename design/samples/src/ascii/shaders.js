@@ -3,9 +3,10 @@
  *
  *   scene   one fragment per character cell: ray-marches the object (signed
  *           distance fields, so one shape can melt into the next) and the
- *           floor, four rays per cell. Writes light, depth, part id, coverage.
- *   glyph   one fragment per cell: picks the character (by light, or by the
- *           silhouette's direction on an edge) and its tone.
+ *           floor under a spot lamp, four rays per cell. Writes light and
+ *           which part of the object (or the floor) the cell shows.
+ *   glyph   one fragment per cell: picks the character by light, and its tone
+ *           (the floor in a dim tone, a hovered part in the accent).
  *   present one fragment per device pixel: copies that character's pixels
  *           out of the glyph atlas. Nothing else runs at full resolution.
  */
@@ -30,8 +31,8 @@ uniform float uDom;       // the dominant shape (0..3), whose parts carry ids
 uniform float uFocus;     // focused part of that shape, -1 none
 uniform float uLift;      // 0..1, how far the focused part has moved
 uniform vec3 uLight;      // the lamp, above and to the left
-uniform float uCurlRot;
-uniform vec2 uCurlSC;
+uniform float uCurlRot;   // the sheet's curl: how its arc is turned
+uniform vec2 uCurlSC;     // and the sin, cos of half its sweep
 uniform float uFloor;     // how bright the pool of light on the floor gets
 
 out vec4 outColor;
