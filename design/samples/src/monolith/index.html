@@ -14,7 +14,6 @@
 	--dim: rgb(230 224 207 / 0.64);
 	--faint: rgb(230 224 207 / 0.5);
 	--ghost: rgb(230 224 207 / 0.24);
-	--px: 2px;
 	--side: 44px;
 	color-scheme: dark;
 }
@@ -58,6 +57,7 @@ button { font: inherit; color: inherit; }
    its tablet; nothing on the stone scrolls, as a scroller inside a 3D
    transform is drawn soft */
 .inner {
+	--air: 1; /* the space between things, which tightens before the type shrinks */
 	height: 100%;
 	overflow: clip;
 	padding: var(--pad-y) var(--pad-x);
@@ -66,10 +66,10 @@ button { font: inherit; color: inherit; }
 }
 .face h2 {
 	font-size: .78em; letter-spacing: .26em; text-transform: uppercase;
-	padding-bottom: 1em; margin-bottom: 2.2em;
+	padding-bottom: calc(1em * var(--air)); margin-bottom: calc(2.2em * var(--air));
 	border-bottom: 1px solid var(--ghost);
 }
-.work { display: grid; gap: 1.75em; }
+.work { display: grid; gap: calc(1.75em * var(--air)); }
 .work li { position: relative; }
 .work h3 { font-size: 1.11em; line-height: 1.4; display: flex; align-items: baseline; gap: .8em; }
 .work .yr { font-size: .73em; color: var(--faint); letter-spacing: .08em; }
@@ -88,12 +88,12 @@ button { font: inherit; color: inherit; }
 .work li[aria-current="true"]::before { opacity: 1 !important; }
 
 .note { font-size: 1.04em; line-height: 1.55; }
-.soon { margin-top: 2.2em; }
+.soon { margin-top: calc(2.2em * var(--air)); }
 .soon h3 { font-size: .78em; letter-spacing: .22em; text-transform: uppercase; color: var(--faint); margin-bottom: .7em; }
 .soon p { color: var(--dim); }
 
-.lede { color: var(--dim); margin-bottom: 1.9em; }
-.jobs { display: grid; gap: 1.25em; }
+.lede { color: var(--dim); margin-bottom: calc(1.9em * var(--air)); }
+.jobs { display: grid; gap: calc(1.25em * var(--air)); }
 .job { display: grid; grid-template-columns: 9ch minmax(0, 1fr); column-gap: 1em; }
 .job .when { color: var(--faint); font-size: .85em; padding-top: .1em; white-space: nowrap; }
 .job .role { display: block; }
@@ -101,7 +101,7 @@ button { font: inherit; color: inherit; }
 .job .where { white-space: nowrap; }
 
 .face .mail { font-size: 1.11em; display: inline-block; color: var(--bone); }
-.socials { display: grid; grid-template-columns: repeat(2, max-content); gap: .75em 2.5em; margin-top: 2.2em; font-size: .93em; }
+.socials { display: grid; grid-template-columns: repeat(2, max-content); gap: .75em 2.5em; margin-top: calc(2.2em * var(--air)); font-size: .93em; }
 
 /* who */
 .id { position: fixed; left: var(--side); top: 36px; z-index: 2; transition: opacity .5s; pointer-events: none; }
@@ -176,10 +176,10 @@ button { font: inherit; color: inherit; }
 	.nav { align-items: center; }
 	.turn { position: static; margin: 0; width: 44px; height: 44px; }
 	.tab { padding: 12px 7px; font-size: 10px; letter-spacing: .15em; }
-	.face h2 { margin-bottom: 1.8em; }
-	.work { gap: 1.45em; }
-	.lede { margin-bottom: 1.5em; }
-	.jobs { gap: 1em; }
+	.face h2 { margin-bottom: calc(1.8em * var(--air)); }
+	.work { gap: calc(1.45em * var(--air)); }
+	.lede { margin-bottom: calc(1.5em * var(--air)); }
+	.jobs { gap: calc(1em * var(--air)); }
 	.job { grid-template-columns: 1fr; }
 	.job .when { letter-spacing: .04em; }
 	.job .role, .job .org { line-height: 1.5; }

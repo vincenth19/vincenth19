@@ -309,7 +309,6 @@ function layout() {
 	canvas.height = rh;
 	canvas.style.width = `${cw}px`;
 	canvas.style.height = `${ch}px`;
-	root.style.setProperty('--px', `${pxCss}px`);
 
 	// the lamp: low, in front and to the left
 	light[0] = LIGHT.dist * Math.cos(LIGHT.el) * Math.sin(LIGHT.az);
@@ -468,14 +467,27 @@ function fit() {
 	for (let i = 0; i < 4; i++) {
 		const el = inners[i];
 		let fs = start;
+		el.style.setProperty('--fs', `${fs}px`);
+		// first the space between things closes up a little, then the type comes down
+		for (const air of [1, 0.8, 0.62]) {
+			el.style.setProperty('--air', String(air));
+			if (overflow(el) <= 1.001) break;
+		}
 		for (let pass = 0; pass < 5; pass++) {
-			el.style.setProperty('--fs', `${fs}px`);
-			const over = el.scrollHeight / el.clientHeight;
+			const over = overflow(el);
 			if (over <= 1.001) break;
 			fs = Math.max(9, Math.floor((fs / over) * 0.98 * 4) / 4);
+			el.style.setProperty('--fs', `${fs}px`);
 		}
 		fsOf[i] = fs;
 	}
+}
+
+/** How far a side's words run past its tablet, bottom margin included (1 = exactly fits). */
+function overflow(el) {
+	const last = el.lastElementChild;
+	const pad = parseFloat(getComputedStyle(el).paddingBottom) || 0;
+	return (last.offsetTop + last.offsetHeight + pad) / el.clientHeight;
 }
 
 /**
@@ -549,9 +561,18 @@ function placeFaces() {
 	}
 }
 
+const css6 = (v) => v.toFixed(6);
+
 /** The projective map from a w x h box onto the quad q (TL, TR, BR, BL), as CSS. */
 function homography(q, w, h) {
-	const [x0, y0, x1, y1, x2, y2, x3, y3] = q;
+	const x0 = q[0];
+	const y0 = q[1];
+	const x1 = q[2];
+	const y1 = q[3];
+	const x2 = q[4];
+	const y2 = q[5];
+	const x3 = q[6];
+	const y3 = q[7];
 	const sx = x0 - x1 + x2 - x3;
 	const sy = y0 - y1 + y2 - y3;
 	const dx1 = x1 - x2;
@@ -565,8 +586,7 @@ function homography(q, w, h) {
 	const b = x3 - x0 + k * x3;
 	const d = y1 - y0 + g * y1;
 	const e = y3 - y0 + k * y3;
-	const r = (v) => v.toFixed(6);
-	return `matrix3d(${r(a / w)},${r(d / w)},0,${r(g / w)},${r(b / h)},${r(e / h)},0,${r(k / h)},0,0,1,0,${r(x0)},${r(y0)},0,1)`;
+	return `matrix3d(${css6(a / w)},${css6(d / w)},0,${css6(g / w)},${css6(b / h)},${css6(e / h)},0,${css6(k / h)},0,0,1,0,${css6(x0)},${css6(y0)},0,1)`;
 }
 
 /* ---------------------------------------------------------------- arrows */
