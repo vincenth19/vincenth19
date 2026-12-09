@@ -98,9 +98,10 @@ mark { background: none; color: inherit; }
 .links { display: flex; flex-wrap: wrap; gap: 0 1.8em; margin-top: .55em; }
 .links a { display: inline-block; padding: .35em 0; }
 
-.soon { margin-top: 3em; }
-.soon h3 { font-size: .74em; letter-spacing: .28em; text-transform: uppercase; color: var(--ink-3); margin-bottom: .8em; }
-.soon p { color: var(--ink-2); }
+/* the writing: a line saying the posts are samples, then posts set like the projects, each under its date */
+.note + .note { margin-top: .7em; }
+.posts { margin-top: 3em; }
+.posts .when { margin-bottom: .35em; }
 
 .jobs { margin-top: 3em; }
 .job + .job { margin-top: 2.6em; }
@@ -114,6 +115,10 @@ mark { background: none; color: inherit; }
 .socials { margin-top: 2.4em; }
 .socials li { line-height: 1.2; }
 .socials a { display: inline-block; padding: .62em 0; }
+/* a small mark before each way to get in touch, in the same thin line as the arrows */
+.mk { display: inline-block; width: 1em; height: 1em; margin-right: .75em; vertical-align: -.17em; fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; overflow: visible; color: var(--ink-2); transition: color .25s; }
+.face a:hover .mk { color: var(--ink); }
+.mail .mk { width: .9em; height: .9em; margin-right: .65em; vertical-align: -.12em; }
 
 /* the article */
 .art .back { display: inline-flex; align-items: center; gap: 10px; font-size: .74em; letter-spacing: .26em; text-transform: uppercase; color: var(--ink-2); text-decoration: none; padding: .9em 1em .9em 0; }
@@ -247,7 +252,7 @@ mark { background: none; color: inherit; }
 	.copy-btn { padding: 1.2em 0 1.2em 1em; margin: -1.2em 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.tab, .tab::before, .turn, .face a { transition: none !important; }
+	.tab, .tab::before, .turn, .face a, .mk { transition: none !important; }
 	.ins { transition: opacity .3s linear; }
 }
 </style>
@@ -418,11 +423,51 @@ mark { background: none; color: inherit; }
 		<div class="ins" data-ins="writing">
 			<h2 class="b sec">Writing</h2>
 			<p class="b note">Notes on building, designing and shipping software.</p>
-			<div class="b soon">
-				<h3>Coming soon</h3>
-				<p>The first posts are still being written. This page fills up once they are ready.</p>
-			</div>
+			<p class="b note">These posts are samples, to show how writing will look here. The real ones are still being written.</p>
+			<ol class="work posts">
+				<li class="b">
+					<p class="when">Sample · Mar 2026</p>
+					<h3 class="pname"><span data-open>A stone you read</span></h3>
+					<p class="cap">How this page works: one stone, one light, and words cut into its sides.</p>
+					<p class="links"><a href="#writing/sample-post" data-open aria-label="A stone you read, a sample post. Read post">Read post<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M0 4h7M4.5 1.5 7 4 4.5 6.5"/></svg></a></p>
+				</li>
+				<li class="b">
+					<p class="when">Sample · Feb 2026</p>
+					<h3 class="pname">Search by meaning, on a small computer</h3>
+					<p class="cap">Notes from building Super Space, a launcher that finds files by what is in them.</p>
+				</li>
+				<li class="b">
+					<p class="when">Sample · Jan 2026</p>
+					<h3 class="pname">One app, in the browser and on the phone</h3>
+					<p class="cap">What changes, and what should not, when the same app ships to the web and to mobile.</p>
+				</li>
+			</ol>
 		</div>
+
+		<article class="ins art" data-ins="sample-post" hidden aria-labelledby="post-head">
+			<p class="b"><a class="back" href="#writing"><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M14 4H1M4 1 1 4l3 3"/></svg>All writing</a></p>
+			<p class="b kicker"><span class="nw">Sample post</span> <span class="meta">Mar 2026 · Design notes</span></p>
+			<h2 class="b headline" id="post-head" tabindex="-1">A stone you read</h2>
+			<p class="b intro">A sample post, to show how writing will sit on this site. Its subject is the page you are on: a stone with words cut into its sides, and how it is put together.</p>
+
+			<h3 class="b sub">One stone, four sides</h3>
+			<p class="b copy">The whole site is a single tall stone. Its point stands near the top of the screen, and its body runs on down past the bottom for as long as there is something to read. Each of its four sides holds one section: projects, writing, resume and contact.</p>
+			<p class="b copy">Scrolling works the way you expect, but what moves is the view. The page is as tall as the side you are reading, and as you scroll, you travel down the stone. You see it a little from below and a little from one side, so it stands in depth while the lines of text stay level.</p>
+
+			<h3 class="b sub">Words cut in, not printed on</h3>
+			<p class="b copy">The words are ordinary text, not part of the picture. Each paragraph is set flat first, measured, and then laid onto its side of the stone in the same perspective as the drawing. It stays sharp, and you can still select it, copy it or have it read aloud.</p>
+			<p class="b copy">To look carved rather than printed, each letter is drawn as a shallow groove. One wall of the groove falls in shadow and the other catches a little light. It is a small thing, but it is what makes the words sit in the stone instead of floating in front of it.</p>
+
+			<h3 class="b sub">One light</h3>
+			<p class="b copy">There is a single light, high up and to the right. Everything follows from it: which side is bright, which edges catch, which way the grooves in the letters fall. The side you read faces away from it, so the words sit in its shade.</p>
+			<p class="b copy">The stone itself is drawn like ink on a dark page. Where the light falls there are more marks, and where it does not, fewer. The edges are chipped and worn, so the outline never looks machined.</p>
+
+			<h3 class="b sub">Turning the stone</h3>
+			<p class="b copy">To change section, you turn the stone. Drag or swipe it sideways, press the left or right arrow key, or pick a side by its name, and the next face comes round. The light stays where it is while the stone turns, so each side brightens and darkens as it passes.</p>
+			<p class="b copy">Opening a longer page, like a project, is done with a chisel too. The words already on that side crumble away, and the new ones are cut in line by line, with a bright edge running along each. Going back cuts the list in again.</p>
+			<p class="b copy">The address of the page follows the side you are on, so a link can open straight onto any of them. And under all of it, the page is still plain text and links. The stone is how it looks; the words are what it is.</p>
+			<p class="b end"><a class="back" href="#writing"><svg viewBox="0 0 14 8" aria-hidden="true"><path d="M14 4H1M4 1 1 4l3 3"/></svg>All writing</a></p>
+		</article>
 	</section>
 
 	<section class="face" id="face-2" role="tabpanel" aria-labelledby="tab-2" data-i="2">
@@ -442,14 +487,14 @@ mark { background: none; color: inherit; }
 	<section class="face" id="face-3" role="tabpanel" aria-labelledby="tab-3" data-i="3">
 		<div class="ins" data-ins="contact">
 			<h2 class="b sec">Contact</h2>
-			<p class="b mailp"><a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a></p>
+			<p class="b mailp"><a class="mail" href="mailto:me@vincenth19.com"><svg class="mk" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="1.2"/><path d="m2 4.2 6 4.6 6-4.6"/></svg>me@vincenth19.com</a></p>
 			<ul class="socials">
-				<li class="b"><a href="https://github.com/vincenth19">GitHub<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
-				<li class="b"><a href="https://www.linkedin.com/in/vincenth19/">LinkedIn<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
-				<li class="b"><a href="https://x.com/vincenth19_">X<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
-				<li class="b"><a href="https://www.tiktok.com/@vincent.sprint">TikTok<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
-				<li class="b"><a href="https://www.instagram.com/vincent.sprint/">Instagram<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
-				<li class="b"><a href="https://www.youtube.com/@vincent.sprint">YouTube<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
+				<li class="b"><a href="https://github.com/vincenth19"><svg class="mk" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 14.5v-2.2c-2.4-.4-3.6-1.7-3.6-4.1 0-1 .4-1.8 1-2.4-.2-.8-.1-1.7.3-2.5.9 0 1.7.5 2.3 1 .6-.2 1.3-.3 2-.3s1.4.1 2 .3c.6-.5 1.4-1 2.3-1 .4.8.5 1.7.3 2.5.6.6 1 1.4 1 2.4 0 2.4-1.2 3.7-3.6 4.1v2.2M6 13.1c-1.8.4-2.2-1-3.2-1.3"/></svg>GitHub<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
+				<li class="b"><a href="https://www.linkedin.com/in/vincenth19/"><svg class="mk" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2.4"/><path d="M5 7v4.6M7.9 11.6V7m0 2.3c0-1.4.8-2.3 2-2.3s2 .8 2 2.2v2.4"/><circle cx="5" cy="4.7" r=".75" fill="currentColor" stroke="none"/></svg>LinkedIn<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
+				<li class="b"><a href="https://x.com/vincenth19_"><svg class="mk" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h3.1l7.9 11h-3.1zM13.2 2.5 8.9 7.1M7.1 8.9l-4.3 4.6"/></svg>X<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
+				<li class="b"><a href="https://www.tiktok.com/@vincent.sprint"><svg class="mk" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.8 5.6v2.6c-1.2 0-2.3-.4-3.2-1.1v3.3a4.1 4.1 0 1 1-5-4V9.1a1.6 1.6 0 1 0 2.4 1.4V1.8h2.6c0 2 1.3 3.6 3.2 3.8z"/></svg>TikTok<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
+				<li class="b"><a href="https://www.instagram.com/vincent.sprint/"><svg class="mk" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="3.6"/><circle cx="8" cy="8" r="3"/><circle cx="11.6" cy="4.4" r=".7" fill="currentColor" stroke="none"/></svg>Instagram<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
+				<li class="b"><a href="https://www.youtube.com/@vincent.sprint"><svg class="mk" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.25" y="3.25" width="13.5" height="9.5" rx="3"/><path d="M6.6 6v4l3.6-2z"/></svg>YouTube<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></li>
 			</ul>
 		</div>
 	</section>
