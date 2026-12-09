@@ -1,6 +1,6 @@
 import { createBack } from './back.js';
 import { createFront } from './front.js';
-import { faceMatrix, pose, projection } from './gl.js';
+import { pose, projection } from './gl.js';
 import { makeRain } from './rain.js';
 import { createWater } from './water.js';
 
@@ -138,27 +138,34 @@ const L = {
 	color: new Float32Array([7.0, 6.3, 5.4]),
 	r0: 600,
 	rainR0: 380,
-	haze: 0.0008,
+	haze: 0.0016,
+	hazeR0: 300,
 };
 
 const f = {
 	time: 0,
+	// reduced motion: one calm frame, without the blurred drops near the eye
+	still: false,
 	slant: 0.035,
 	vw: 0,
 	vh: 0,
 	aperture: 7,
 	apertureNear: 9,
-	rainGain: 0.05,
-	nearGain: 0.045,
+	rainGain: 0.085,
+	nearGain: 0.016,
 	rainAmbient: 0.004,
 	faceRough: 0.42,
+	sheen: 4.6,
 	grav: 5200,
+	ripples: new Float32Array(64),
+	nRipples: 0,
 	model: new Float32Array(16),
 	proj: new Float32Array(16),
 	beadSpec: 3,
 	beadDark: 0.6,
 	caustic: 0.06,
-	trailSpec: 0.5,
+	beadBody: 0.022,
+	trailSpec: 1.0,
 	trailDark: 0.16,
 };
 
@@ -199,29 +206,33 @@ function layout() {
 	geo.pivot.set([W / 2, pivotY, -D / 2]);
 	geo.at.set([left + W / 2, top + pivotY, -D / 2]);
 
-	// the lamp: high, up and to the left, in front of the slab, aimed down at it
-	const lx = left + W * (phone ? 0.16 : 0.1);
-	const ly = top - (phone ? 330 : 470);
-	const lz = phone ? 110 : 150;
+	// the lamp: high above and a little behind the slab, left of centre, aimed
+	// down past its top: the wet top mirrors it, the rain glows in its cone
+	const lx = left + W * (phone ? 0.3 : 0.3);
+	const ly = top - (phone ? 250 : 330);
+	const lz = phone ? -300 : -430;
 	L.lamp.set([lx, ly, lz]);
-	const tx = left + W * 0.5 - lx;
-	const ty = top + Math.min(H, 700) * 0.42 - ly;
-	const tz = -40 - lz;
+	const tx = left + W * 0.48 - lx;
+	const ty = top + 120 - ly;
+	const tz = 160 - lz;
 	const tl = Math.hypot(tx, ty, tz);
 	L.spotDir.set([tx / tl, ty / tl, tz / tl]);
-	L.spotCos[0] = Math.cos((50 * Math.PI) / 180);
-	L.spotCos[1] = Math.cos((14 * Math.PI) / 180);
+	L.spotCos[0] = Math.cos((66 * Math.PI) / 180);
+	L.spotCos[1] = Math.cos((16 * Math.PI) / 180);
 	L.r0 = phone ? 480 : 650;
 	L.rainR0 = phone ? 300 : 400;
+	L.hazeR0 = phone ? 260 : 360;
 
 	face.style.width = `${W}px`;
 	face.style.height = `${H}px`;
+	face.style.transform = `translate(${left}px, ${top}px)`;
+	pose(f.model, 0, 0, geo.at, geo.pivot);
 	tablist.setAttribute('aria-orientation', phone ? 'horizontal' : 'vertical');
 
 	f.vw = vw;
 	f.vh = vh;
 	f.aperture = phone ? 5 : 7;
-	f.apertureNear = phone ? 7 : 10;
+	f.apertureNear = phone ? 18 : 26;
 
 	if (gl) {
 		back.resize(vw, vh, backScale(vw, vh, phone));
@@ -231,6 +242,8 @@ function layout() {
 		f.slant = R.slant;
 		back.setRain(R);
 		front.setRain(R);
+		topDrops = R.tops;
+		f.nRipples = Math.min(16, R.topCount);
 	}
 
 	// where water may gather and run without crossing words
@@ -246,14 +259,15 @@ function layout() {
 	water.configure({
 		W,
 		H,
-		rMin: phone ? 0.75 : 0.8,
-		rMax: phone ? 2.6 : 3.2,
-		rRun: phone ? 3.9 : 4.6,
-		rStop: phone ? 2.1 : 2.4,
-		rLip: phone ? 4.4 : 5.2,
-		spawn: phone ? 1.1 : 2.0,
-		maxRest: phone ? 55 : 105,
-		vMax: phone ? 38 : 46,
+		rMin: phone ? 1.8 : 2.2,
+		rMax: phone ? 4.2 : 5.4,
+		rRun: phone ? 5.2 : 6.5,
+		rStop: phone ? 2.9 : 3.4,
+		rLip: phone ? 5.6 : 7.0,
+		spawn: phone ? 0.9 : 1.5,
+		maxRest: phone ? 30 : 56,
+		spray: phone ? 70 : 110,
+		vMax: phone ? 34 : 42,
 		sites,
 	});
 	measureText();
@@ -275,28 +289,30 @@ function channels() {
 	return out.filter((c) => c.x1 - c.x0 > 6);
 }
 
-const range = document.createRange();
-let measureQueued = 0;
+/**
+ * The text blocks on the face (face-local x, y, w, h, with a margin): the
+ * name and line, the tabs, and the visible part of the open section. Water
+ * keeps off them; it gathers and runs in the margins, the gutter and below.
+ */
+const blockEls = [face.querySelector('.id'), face.querySelector('.nav')];
+const blockList = new Float32Array(12);
 function measureText() {
-	const prev = face.style.transform;
-	face.style.transform = 'none';
 	const fr = face.getBoundingClientRect();
 	const pr = panelsEl.getBoundingClientRect();
-	const list = [];
-	const walker = document.createTreeWalker(face, NodeFilter.SHOW_TEXT);
-	for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-		if (!n.nodeValue.trim()) continue;
-		const el = n.parentElement;
-		if (el.closest('[hidden]') || el.closest('.vh')) continue;
-		const inPanel = panelsEl.contains(el);
-		range.selectNodeContents(n);
-		for (const rc of range.getClientRects()) {
-			if (inPanel && (rc.bottom < pr.top || rc.top > pr.bottom)) continue;
-			list.push(rc.left - fr.left - 4, rc.top - fr.top - 3, rc.width + 8, rc.height + 6);
-		}
+	const pad = geo.phone ? 7 : 12;
+	const put = (k, l, t, r, b) => {
+		blockList[k * 4] = l - fr.left - pad;
+		blockList[k * 4 + 1] = t - fr.top - pad;
+		blockList[k * 4 + 2] = r - l + pad * 2;
+		blockList[k * 4 + 3] = b - t + pad * 2;
+	};
+	for (let k = 0; k < 2; k++) {
+		const rc = blockEls[k].getBoundingClientRect();
+		put(k, rc.left, rc.top, rc.right, rc.bottom);
 	}
-	face.style.transform = prev;
-	water.setText(new Float32Array(list));
+	const rc = panels[current].getBoundingClientRect();
+	put(2, rc.left, Math.max(rc.top, pr.top), rc.right, Math.min(rc.bottom, pr.bottom));
+	water.setText(blockList);
 }
 panelsEl.addEventListener(
 	'scroll',
@@ -314,9 +330,8 @@ panelsEl.addEventListener(
 /* ---------- tilt ---------- */
 
 const pointer = { x: 0, y: 0, active: false };
-const view = { nx: 0, ny: 0, tx: 0, ty: 0, rx: 0, ry: 0 };
+const view = { nx: 0, ny: 0, tx: 0, ty: 0 };
 let orient = null;
-let lastTransform = '';
 
 window.addEventListener(
 	'pointermove',
@@ -358,24 +373,42 @@ function aim(time) {
 	}
 }
 
-/** Pose, eye and the face's matrix from the current view. */
+/**
+ * The eye from the current view. The slab never turns: the viewer's eye moves
+ * instead (head-coupled perspective), so the top, the rain behind and every
+ * reflection shift in true parallax while the face, which lies on the screen
+ * plane, stays put and its text stays pixel-sharp.
+ */
 function applyView() {
 	const { phone } = geo;
-	const shiftX = phone ? 26 : 70;
-	const shiftY = phone ? 18 : 44;
-	const ex = geo.ex + view.nx * shiftX;
-	const ey = geo.ey + view.ny * shiftY;
-	view.ry = view.nx * (phone ? 1.2 : 1.7) * (Math.PI / 180);
-	view.rx = -view.ny * (phone ? 0.8 : 1.1) * (Math.PI / 180);
+	const ex = geo.ex + view.nx * (phone ? 40 : 120);
+	const ey = geo.ey + view.ny * (phone ? 26 : 64);
 	L.eye[0] = ex;
 	L.eye[1] = ey;
 	L.eye[2] = geo.P;
 	projection(f.proj, geo.vw, geo.vh, ex, ey, geo.P);
-	pose(f.model, view.rx, view.ry, geo.at, geo.pivot);
-	const m = faceMatrix(f.model, ex, ey, geo.P);
-	if (m !== lastTransform) {
-		face.style.transform = m;
-		lastTransform = m;
+}
+
+/* ---------- ripples on the top ---------- */
+
+let topDrops = null;
+/** Where and when each drop over the top last landed (same sums as the shader). */
+function ripples(time) {
+	if (!topDrops) return;
+	for (let k = 0; k < f.nRipples; k++) {
+		const o = k * 8;
+		const x0 = topDrops[o], z = topDrops[o + 1], ph = topDrops[o + 2], v = topDrops[o + 3];
+		const y0 = topDrops[o + 4], y1 = topDrops[o + 5], len = topDrops[o + 6], sd = topDrops[o + 7];
+		const range = y1 - y0 + len + v * 0.16;
+		const c = ph + (time * v) / range;
+		const head = y0 + (c - Math.floor(c)) * range;
+		const age = (head - y1) / v;
+		const q = k * 4;
+		f.ripples[q] = x0 + f.slant * (y1 - y0);
+		f.ripples[q + 1] = z;
+		f.ripples[q + 2] = age < 0 ? 9 : age;
+		// a frozen ring reads as a mark cut in the stone: none in the still frame
+		f.ripples[q + 3] = f.still ? 0 : 0.6 + 0.4 * sd;
 	}
 }
 
@@ -397,6 +430,7 @@ function frame(now) {
 	view.nx += (view.tx - view.nx) * e;
 	view.ny += (view.ty - view.ny) * e;
 	applyView();
+	ripples(f.time);
 	water.step(dt);
 	water.fill(counts);
 	back.draw(f, L);
@@ -408,6 +442,7 @@ function frame(now) {
 function startLoop() {
 	if (raf || reduce || document.hidden || !gl) return;
 	last = 0;
+	f.still = false;
 	raf = requestAnimationFrame(frame);
 }
 function stopLoop() {
@@ -416,9 +451,11 @@ function stopLoop() {
 }
 
 function renderStill() {
+	f.still = true;
 	view.nx = view.tx = 0;
 	view.ny = view.ty = 0;
 	applyView();
+	ripples(f.time);
 	if (!gl) return;
 	water.fill(counts);
 	back.draw(f, L);
@@ -459,6 +496,8 @@ for (const id of ['back', 'front']) {
 	$(id).addEventListener('webglcontextlost', (e) => {
 		e.preventDefault();
 		stopLoop();
+		// keep the face readable without the canvases
+		document.documentElement.classList.add('nogl');
 	});
 }
 

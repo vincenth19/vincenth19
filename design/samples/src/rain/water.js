@@ -30,6 +30,7 @@ export function createWater() {
 	const lastX = new Float32Array(CAP);
 	const lastY = new Float32Array(CAP);
 	const over = new Float32Array(CAP);
+	const dryK = new Float32Array(CAP); // how fast a drying bead goes, 1/s
 	// 0 free, 1 resting bead, 2 running, 3 gathering on the lip, 4 drying away
 	const st = new Uint8Array(CAP);
 
@@ -40,6 +41,7 @@ export function createWater() {
 	const tw = new Float32Array(TCAP);
 	const tb = new Float32Array(TCAP);
 	const tover = new Float32Array(TCAP);
+	const td = new Float32Array(TCAP);
 	let thead = 0;
 
 	const beadData = new Float32Array(CAP * 8);
@@ -58,6 +60,7 @@ export function createWater() {
 		rStop: 2.1,
 		rLip: 4.4,
 		spawn: 2.2,
+		spray: 120,
 		maxRest: 110,
 		vMax: 46,
 		channels: [],
@@ -127,12 +130,17 @@ export function createWater() {
 		const { W, H } = cfg;
 		let px = 0;
 		let py = 0;
-		for (let k = 0; k < 5; k++) {
-			px = 4 + rand() * (W - 8);
-			py = 6 + rand() * (H - 10);
-			if (!overText(px, py, 2) || rand() < 0.25) break;
+		const pr = cfg.rMin + (cfg.rMax - cfg.rMin) * Math.pow(rand(), 1.25);
+		// rain falls almost straight down, so little of it strikes the face
+		// itself: most of the water there is spray thrown off the top lip,
+		// thick just under it and thinning out lower down. Words stay dry.
+		let ok = false;
+		for (let k = 0; k < 8 && !ok; k++) {
+			px = cfg.rMax + 3 + rand() * (W - 2 * cfg.rMax - 6);
+			py = rand() < 0.6 ? 5 + cfg.spray * Math.pow(rand(), 1.6) : 6 + rand() * (H - 10);
+			ok = !overText(px, py, pr + 2);
 		}
-		const pr = cfg.rMin + (cfg.rMax - cfg.rMin) * Math.pow(rand(), 2.4);
+		if (!ok) return;
 		// lands on a bead: they join
 		for (let i = 0; i < CAP; i++) {
 			if (st[i] !== 1 && st[i] !== 3) continue;
@@ -147,12 +155,15 @@ export function createWater() {
 		}
 		add(px, py, pr, 1);
 		// a fine spray of satellites, now and then
-		if (pr > 1.6 && rand() < 0.35) {
+		if (pr > cfg.rMax * 0.6 && rand() < 0.35) {
 			const n = 1 + ((rand() * 2) | 0);
 			for (let k = 0; k < n; k++) {
 				const a = rand() * Math.PI * 2;
 				const d = pr * (2.2 + rand() * 2.5);
-				add(px + Math.cos(a) * d, py + Math.sin(a) * d, 0.5 + rand() * 0.35, 1);
+				const sx = px + Math.cos(a) * d;
+				const sy = py + Math.sin(a) * d;
+				const sr = cfg.rMin * (0.55 + rand() * 0.3);
+				if (!overText(sx, sy, sr + 2) && sx > sr + 2 && sx < cfg.W - sr - 2) add(sx, sy, sr, 1);
 			}
 		}
 	}
@@ -164,7 +175,8 @@ export function createWater() {
 		ty0[h] = lastY[i];
 		tx1[h] = nx;
 		ty1[h] = ny;
-		tw[h] = Math.max(0.8, r[i] * 0.62);
+		tw[h] = Math.max(1.5, r[i] * 1.1);
+		td[h] = dist[i];
 		tb[h] = t;
 		tover[h] = overText(nx, ny, 1);
 		lastX[i] = nx;
@@ -195,8 +207,10 @@ export function createWater() {
 					s.wait -= dt;
 					continue;
 				}
-				const px = s.x0 + rand() * (s.x1 - s.x0);
-				s.bead = add(px, 2.2, 0.9, 3);
+				const lo = Math.max(s.x0, cfg.rLip + 3);
+				const hi = Math.min(s.x1, cfg.W - cfg.rLip - 3);
+				const px = lo + rand() * Math.max(0, hi - lo);
+				s.bead = add(px, 2.2, cfg.rMin, 3);
 				s.grow = 0.18 + rand() * 0.22;
 				continue;
 			}
@@ -229,7 +243,7 @@ export function createWater() {
 				continue;
 			}
 			if (s === 4) {
-				fade[i] -= dt / 3.5;
+				fade[i] -= dt * dryK[i];
 				if (fade[i] <= 0) st[i] = 0;
 				continue;
 			}
@@ -245,17 +259,23 @@ export function createWater() {
 			// rivulets wander a little as they go, by distance, not time
 			dist[i] += dy;
 			const d = dist[i];
-			x[i] += dy * (0.24 * Math.sin(d * 0.085 + seed[i] * 40) + 0.12 * Math.sin(d * 0.21 + seed[i] * 13));
+			x[i] += dy * (0.1 * Math.sin(d * 0.06 + seed[i] * 40) + 0.05 * Math.sin(d * 0.19 + seed[i] * 13));
+			if (x[i] < r[i] + 2) x[i] = r[i] + 2;
+			else if (x[i] > cfg.W - r[i] - 2) x[i] = cfg.W - r[i] - 2;
 			travel[i] += dy;
 			const tyy = y[i] - r[i] * 0.5;
 			if (tyy - lastY[i] > 3) trail(i, x[i], tyy);
 			if (travel[i] > dropAt[i]) {
 				travel[i] = 0;
 				dropAt[i] = 10 + rand() * 26;
-				const rt = r[i] * (0.16 + rand() * 0.16);
-				const v = r[i] ** 3 - rt ** 3;
-				r[i] = Math.cbrt(Math.max(v, 0.1));
-				add(x[i] + (rand() - 0.5) * r[i] * 1.2, y[i] - r[i] * (1.3 + rand() * 0.8), rt, 1);
+				const rt = r[i] * (0.18 + rand() * 0.16);
+				const bx = x[i] + (rand() - 0.5) * r[i] * 1.2;
+				const by = y[i] - r[i] * (1.3 + rand() * 0.8);
+				// a droplet left behind, except on the words
+				if (!overText(bx, by, rt + 2)) {
+					r[i] = Math.cbrt(Math.max(r[i] ** 3 - rt ** 3, 0.1));
+					add(bx, by, rt, 1);
+				}
 			}
 			// sweep up what it touches
 			for (let j = 0; j < CAP; j++) {
@@ -280,7 +300,10 @@ export function createWater() {
 					best = i;
 				}
 			}
-			if (best >= 0) st[best] = 4;
+			if (best >= 0) {
+				st[best] = 4;
+				dryK[best] = 1 / 3.5;
+			}
 		}
 	}
 	let acc = 0;
@@ -318,7 +341,7 @@ export function createWater() {
 			const f = 1 - age / TLIFE;
 			trailData[o + 5] = f * f * Math.min(1, age / 0.4);
 			trailData[o + 6] = tover[k];
-			trailData[o + 7] = 0;
+			trailData[o + 7] = td[k];
 			m++;
 		}
 		out.beads = n;
@@ -338,7 +361,17 @@ export function createWater() {
 	function setText(list) {
 		nRects = list.length / 4;
 		rects = list;
-		for (let i = 0; i < CAP; i++) if (st[i]) over[i] = overText(x[i], y[i], r[i]);
+		// new words under resting water (the section changed): that water
+		// wicks away quickly, so no bead ever sits on a word like a stray mark
+		for (let i = 0; i < CAP; i++) {
+			if (!st[i]) continue;
+			over[i] = overText(x[i], y[i], r[i] + 2);
+			if (over[i] && (st[i] === 1 || st[i] === 4)) {
+				if (st[i] === 1) fade[i] = 1;
+				st[i] = 4;
+				dryK[i] = 1.6;
+			}
+		}
 		for (let k = 0; k < TCAP; k++) if (tb[k]) tover[k] = overText(tx1[k], ty1[k], 1);
 	}
 
@@ -364,7 +397,7 @@ export function createWater() {
 		let k = 0;
 		for (const s of cfg.sites) {
 			if (k >= n) break;
-			if (s.bead >= 0 && st[s.bead] === 3 && r[s.bead] > 2.6) {
+			if (s.bead >= 0 && st[s.bead] === 3 && r[s.bead] > cfg.rLip * 0.5) {
 				r[s.bead] = Math.max(r[s.bead], cfg.rLip * 0.95);
 				st[s.bead] = 2;
 				vy[s.bead] = 4;
@@ -385,7 +418,7 @@ export function createWater() {
 					best = i;
 				}
 			}
-			if (best < 0 || br < 2.2) break;
+			if (best < 0 || br < cfg.rMax * 0.75) break;
 			r[best] = Math.max(r[best], cfg.rRun * 1.02);
 		}
 	}

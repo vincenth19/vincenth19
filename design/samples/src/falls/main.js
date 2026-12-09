@@ -150,11 +150,11 @@ function layout() {
 		const gutter = Math.max(14, Math.round(vw * 0.042));
 		W = vw - gutter * 2;
 		T = Math.round(clamp(vh * 0.085, 36, 80));
-		const pool = Math.round(clamp(vh * 0.13, 64, 128));
+		const pool = Math.round(clamp(vh * 0.075, 50, 90));
 		H = Math.max(300, vh - T - pool);
-		P = 950;
-		lift = 250;
-		back = 420;
+		P = 1500;
+		lift = 330;
+		back = 1100;
 	} else {
 		W = Math.round(Math.min(820, vw - 2 * Math.max(110, vw * 0.12)));
 		H = Math.round(clamp(vh * 0.53, 360, 500));
@@ -208,8 +208,8 @@ function layout() {
 		H,
 		D,
 		wallZ: geo.wallZ,
-		wall: [coveY, Math.max(56, H * 0.16), 1.5, 0.06],
-		bevel: [phone ? 12 : 18, phone ? 4 : 5, 1.0, 0],
+		wall: [coveY, Math.max(56, H * 0.16), 2.4, 0.06],
+		bevel: [phone ? 8 : 10, phone ? 4 : 5, 0.2, 0],
 	});
 	void ix;
 	buildTextMask();
@@ -221,6 +221,7 @@ const mask = document.createElement('canvas');
 const mctx = mask.getContext('2d');
 const range = document.createRange();
 const MASK_SCALE = 0.5;
+const WORD = /\S+/g;
 
 function lum(color) {
 	const m = color.match(/[\d.]+/g);
@@ -252,11 +253,17 @@ function buildTextMask() {
 		if (panel?.hidden) continue;
 		mctx.fillStyle = panel ? '#00ff00' : '#ff0000';
 		mctx.globalAlpha = clamp(lum(getComputedStyle(el).color), 0.2, 1);
-		range.selectNodeContents(n);
-		for (const r of range.getClientRects()) {
-			const x = (r.left - fr.left) * s;
-			const y = (r.top - fr.top + r.height * 0.3) * s;
-			mctx.fillRect(x, y, r.width * s, r.height * 0.42 * s);
+		// word by word, so the pool shows words, not bars
+		const text = n.nodeValue;
+		WORD.lastIndex = 0;
+		for (let m = WORD.exec(text); m; m = WORD.exec(text)) {
+			range.setStart(n, m.index);
+			range.setEnd(n, m.index + m[0].length);
+			for (const r of range.getClientRects()) {
+				const x = (r.left - fr.left) * s;
+				const y = (r.top - fr.top + r.height * 0.3) * s;
+				mctx.fillRect(x, y, r.width * s, r.height * 0.42 * s);
+			}
 		}
 	}
 	water.setTextMask(mask);
@@ -344,6 +351,7 @@ const frameState = {
 	ey: 0,
 	P: 1400,
 	flow: [0, 0, 0, 0],
+	flow2: [0, 0, 0, 0],
 	pool: [0, 0, 0, 0],
 	surge: [1e5, 0, 0, 0],
 	rings,
@@ -365,8 +373,11 @@ function step(t) {
 	// noise repeats (256 cells), so it runs forever without a seam
 	f.flow[0] = wrap((t * 44) / 34, 256);
 	f.flow[1] = wrap((t * 57) / 47, 256);
-	f.flow[2] = wrap((t * 66) / 15, 256);
+	f.flow[2] = 0;
 	f.flow[3] = wrap((t * 15) / 42, 256);
+	f.flow2[0] = wrap((t * 52) / 30, 256);
+	f.flow2[1] = wrap((t * 40) / 70, 256);
+	f.flow2[2] = wrap(t * 0.9, 256);
 	f.pool[0] = wrap(t * 0.011, 256);
 	f.pool[1] = wrap(t * 0.017, 256);
 	f.pool[2] = wrap(t * 2.3, TAU);

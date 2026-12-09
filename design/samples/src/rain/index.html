@@ -43,7 +43,7 @@ canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: no
    as the WebGL slab (a matrix3d from main.js) */
 .face {
 	position: absolute; left: 0; top: 0; z-index: 1;
-	transform-origin: 0 0; will-change: transform;
+	transform-origin: 0 0;
 	display: grid;
 	grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
 	grid-template-rows: auto minmax(0, 1fr);
@@ -56,6 +56,7 @@ canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: no
 	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .nogl .scene { background: radial-gradient(60% 50% at 30% 0%, #1a1916, var(--night)); }
+.nogl canvas { display: none; }
 
 .id { grid-column: 1; grid-row: 1; }
 .id h1 {

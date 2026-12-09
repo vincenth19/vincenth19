@@ -22,7 +22,8 @@ uniform vec4 uSlab;     // the front face: left, top, right, bottom (z = 0)
 uniform float uDepth;   // slab thickness (back face at z = -uDepth)
 uniform float uWallZ;   // the far wall's plane
 uniform vec4 uWall;     // the light on it: height, spread, strength, wash below it
-uniform vec4 uFlow;     // wrapped flow offsets: face roll waves (2), face ripples, top
+uniform vec4 uFlow;     // wrapped flow offsets: face roll waves (2), -, top
+uniform vec4 uFlow2;    // more: face ripples, lip streaks, foot churn, -
 uniform vec4 uPool;     // pool breath drift (xy), entry phase, lip phase
 uniform vec4 uSurge;    // a calm swell after choosing a section: front (px), band, lip, entry
 uniform vec4 uRing[4];  // pool rings: x, z, age (s), strength
@@ -82,85 +83,121 @@ vec3 faceBase(float v) {
 
 /* ---------- the environment ---------- */
 
-// the far wall: a long light runs across it high up, out of sight, and washes
-// down it; the wall shows only the faint end of that wash, while the slab's top
-// and the pool, which look up at it, catch the light itself
-vec3 wallAt(vec2 p) {
+// the far wall: a long light line runs across it high up, out of sight, and
+// washes down it; the wall shows only the faint end of that wash, while the
+// slab's top looks up at the line itself
+vec3 wallAt(vec2 p, float lineK, float upK) {
 	float cx = 0.5 * (uSlab.x + uSlab.z);
 	float dx = (p.x - cx) / (uSlab.z - uSlab.x);
-	float dy = (p.y - uWall.x) / uWall.y;
-	float cove = exp(-dy * dy) * (1.0 - smoothstep(0.45, 0.85, abs(dx)));
+	float dy = (p.y - uWall.x) / (uWall.y * (p.y < uWall.x ? upK : 1.0));
+	float line = exp(-dy * dy) * (1.0 - smoothstep(0.45, 0.9, abs(dx)));
 	float below = max(p.y - uWall.x, 0.0) / (uSlab.w - uWall.x);
 	float wash = exp(-below * 4.0) * exp(-dx * dx * 1.2);
-	return vec3(0.0016, 0.0018, 0.0022) + LIGHT * (uWall.z * cove + uWall.w * wash);
+	return vec3(0.0016, 0.0018, 0.0022) + LIGHT * (uWall.z * line * lineK + uWall.w * wash);
 }
 
-// the room behind the viewer: softly lit, brighter toward eye level, dark at
-// the floor, with one large soft window up to the left
+// the room behind the viewer: dim, a little brighter toward eye level, dark
+// at the floor and the ceiling
 vec3 room(vec3 R) {
 	float el = -R.y;
-	float g = smoothstep(-0.75, 0.15, el);
-	vec3 c = LIGHT * (0.015 + 1.3 * g * g * g);
-	vec2 w = vec2((R.x / max(R.z, 0.05) + 0.4) / 0.55, (el - 0.14) / 0.12);
-	float win = (1.0 - smoothstep(0.6, 1.0, abs(w.x))) * (1.0 - smoothstep(0.5, 1.0, abs(w.y)));
-	return c + LIGHT * 2.6 * win;
+	float g = smoothstep(-0.75, 0.12, el) * (1.0 - 0.8 * smoothstep(0.2, 0.75, el));
+	return LIGHT * (0.012 + 1.2 * g * g * g);
 }
 
-// a long soft light over the slab, a little in front of it
-vec3 overhead(vec3 R) {
-	float a = atan(-R.y, R.z);
-	float k = 1.0 - smoothstep(0.05, 0.2, abs(a - 1.25));
-	float side = 1.0 - smoothstep(0.5, 0.85, abs(R.x));
-	return LIGHT * 36.0 * k * side;
+// a soft light panel hung over the slab: the water curving over the lip
+// mirrors it. It has a real place, so only the lip and the top can see it
+vec3 panel(vec3 P, vec3 R) {
+	if (R.y > -1e-3) return vec3(0.0);
+	float H = uSlab.w - uSlab.y;
+	float W = uSlab.z - uSlab.x;
+	float t = (uSlab.y - 0.42 * H - P.y) / R.y;
+	if (t < 0.0) return vec3(0.0);
+	vec3 h = P + R * t;
+	float inx = 1.0 - smoothstep(0.5 * W, 0.68 * W, abs(h.x - 0.5 * (uSlab.x + uSlab.z)));
+	// brightest at the back, fading slowly toward the viewer: down the curve of
+	// the lip its reflection fades into the sheet, with no edge
+	float inz = smoothstep(-uDepth - 0.75 * H, -uDepth - 0.5 * H, h.z) * (1.0 - smoothstep(-0.3 * H, 0.9 * H, h.z));
+	return LIGHT * 6.5 * inx * inz;
 }
 
-vec3 env(vec3 P, vec3 R) {
+vec3 envK(vec3 P, vec3 R, float lineK, float upK) {
 	vec3 c;
 	if (R.z < -1e-4) {
 		float t = (uWallZ - P.z) / R.z;
 		vec3 W = P + R * t;
-		c = W.y < uSlab.w ? wallAt(W.xy) : vec3(0.0016);
+		c = W.y < uSlab.w ? wallAt(W.xy, lineK, upK) : vec3(0.0016);
 	} else {
 		c = room(R);
 	}
-	return c + overhead(R);
+	return c + panel(P, R);
 }
+vec3 env(vec3 P, vec3 R) { return envK(P, R, 1.0, 1.0); }
 
 /* ---------- the sheet on the face ---------- */
 
 // slope of the film's slow roll waves (dh/dx, dh/dy): wide, soft crests
 // sliding down; two layers at different speeds, so the pattern evolves
-vec2 rollSlope(vec2 q) {
+vec4 roll(vec2 q) {
 	vec3 a = noised(vec2(q.x / 210.0, q.y / 36.0 - uFlow.x), 1u);
 	vec3 b = noised(vec2(q.x / 140.0 + 17.0, q.y / 52.0 - uFlow.y), 2u);
-	return vec2(a.y / 210.0, a.z / 36.0) * 1.8 + vec2(b.y / 140.0, b.z / 52.0) * 2.0;
+	return vec4(vec2(a.y / 210.0, a.z / 36.0) * 1.8 + vec2(b.y / 140.0, b.z / 52.0) * 2.0, a.x, b.x);
+}
+
+// fine capillary ripples riding on the sheet
+vec2 capSlope(vec2 q) {
+	vec3 a = noised(vec2(q.x / 34.0, q.y / 19.0 - uFlow2.x), 3u);
+	return vec2(a.y / 34.0, a.z / 19.0);
 }
 
 // the film at q: slope (xy), caustic light on the stone under it (z), and how
 // developed the waves are (w): glassy just under the lip, rippled lower down
 vec4 film(vec2 q, float H, float detail) {
 	float dev = 0.2 + 0.8 * smoothstep(0.0, 0.65 * H, q.y);
-	vec2 g = rollSlope(q);
+	vec4 rl = roll(q);
+	vec2 g = rl.xy * dev;
 	float caus = 0.0;
 	if (detail > 0.0) {
-		// light from above passes the film and is gathered where the surface
-		// curves: 1 / |1 + d h''| along the fall
-		vec2 g2 = rollSlope(q + vec2(0.0, 5.0));
-		float hvv = (g2.y - g.y) / 5.0 * dev;
-		float e = 1.0 / max(abs(1.0 + 75.0 * hvv), 0.22);
-		caus = clamp(e - 1.0, 0.0, 3.5);
-		vec3 c = noised(vec2(q.x / 52.0, q.y / 16.0 - uFlow.z), 3u);
-		g += vec2(c.y / 52.0, c.z / 16.0) * 0.22;
+		float devC = smoothstep(0.01 * H, 0.22 * H, q.y);
+		float A = 2.0 * devC;
+		vec2 qw = q + vec2(26.0 * rl.z, 16.0 * rl.w);
+		vec2 s0 = capSlope(qw);
+		g += s0 * A;
 	}
-	g *= dev;
+	if (detail > 1.0) {
+		// light from above passes the rippled film and gathers on the stone
+		// where the surface curves: 1 / |det(I + d Hessian)|
+		float devC = smoothstep(0.01 * H, 0.22 * H, q.y);
+		float A = 2.0 * devC;
+		vec2 qw = q + vec2(26.0 * rl.z, 16.0 * rl.w);
+		vec2 s0 = capSlope(qw);
+		vec2 sx = capSlope(qw + vec2(4.0, 0.0));
+		vec2 sy = capSlope(qw + vec2(0.0, 4.0));
+		float hxx = (sx.x - s0.x) * 0.25 * A;
+		float hxy = (sx.y - s0.y) * 0.25 * A;
+		float hyy = (sy.y - s0.y) * 0.25 * A;
+		float du = 26.0;
+		float dv = 30.0;
+		float det = (1.0 + du * hxx) * (1.0 + dv * hyy) - du * dv * hxy * hxy;
+		caus = clamp(1.0 / max(abs(det), 0.07) - 1.8, 0.0, 12.0);
+		caus = caus / (1.0 + 0.3 * caus);
+	}
 	// the swell after choosing a section: one smooth band rolls down the face
 	float s = (q.y - uSurge.x) / 46.0;
 	float sw = uSurge.y * exp(-s * s);
-	g.y += sw * -2.0 * s / 46.0 * 7.0;
+	g.y += sw * -2.0 * s / 46.0 * 2.4;
 	return vec4(g, caus, dev);
 }
 
-// the face as the pool sees it: wet stone, its inlaid words, the sheet's sheen
+// the long light low behind the viewer, as the rippled sheet breaks it up:
+// a glint wherever a ripple tips the reflection up past the calm sheet's by
+// enough; that threshold grows down the face, so glints thin toward the foot
+vec3 glint(float tip, float v) {
+	float thr = 0.2 + 0.08 * v;
+	return LIGHT * 5.0 * smoothstep(thr, thr + 0.07, tip);
+}
+
+// the face in the pool: wet stone, its inlaid words, the sheet's glints,
+// lit as the viewer sees it
 vec3 faceSeen(vec3 H, vec3 R) {
 	vec2 size = uSlab.zw - uSlab.xy;
 	vec2 q = H.xy - uSlab.xy;
@@ -168,11 +205,12 @@ vec3 faceSeen(vec3 H, vec3 R) {
 	vec2 tm = textureLod(uText, q / size, 2.2).rg;
 	float shown = tm.r + tm.g * smoothstep(uSurge.x + 30.0, uSurge.x - 30.0, q.y);
 	base = mix(base, toLin(TEXT_C), clamp(shown, 0.0, 1.0) * 0.12);
-	vec4 f = film(q, size.y, 0.0);
+	vec4 f = film(q, size.y, 1.0);
 	vec3 n = normalize(vec3(-f.xy, 1.0));
-	vec3 R2 = reflect(R, n);
-	float F = schlick(dot(n, -R), 0.02);
-	return base + F * env(H, R2);
+	vec3 V = normalize(uEye - H);
+	vec3 R2 = reflect(-V, n);
+	float F = schlick(dot(n, V), 0.02);
+	return base + F * (env(H, R2) + glint(-V.y - R2.y, q.y / size.y)) + LIGHT * 0.016 * exp(-(size.y - q.y) / 5.0);
 }
 
 // the top as the pool sees it: water over stone, catching the wall's wash
@@ -205,7 +243,8 @@ vec3 traceSlab(vec3 P, vec3 R) {
 		if (tn == tn3.x) return sideSeen(H, R);
 		return topSeen(H, R);
 	}
-	return env(P, R);
+	// the light line on the far wall sits in a deep slot: the pool, low down, can't see it
+	return envK(P, R, 0.0, 1.0);
 }
 
 /* ---------- the pool ---------- */
@@ -215,7 +254,7 @@ vec2 poolSlope(vec2 xz) {
 	vec2 g = vec2(0.0);
 	// the pool breathes: very low, very slow swells
 	vec3 a = noised(vec2(xz.x / 320.0 + uPool.x, xz.y / 140.0 + uPool.y), 6u);
-	g += vec2(a.y / 320.0, a.z / 140.0) * 1.1;
+	g += vec2(a.y / 320.0, a.z / 140.0) * 1.8;
 	// the sheet entering along the foot of the slab sends out low, even ripples
 	vec2 c = vec2(0.5 * (uSlab.x + uSlab.z), -0.5 * uDepth);
 	vec2 hs = vec2(0.5 * (uSlab.z - uSlab.x), 0.5 * uDepth);
@@ -234,7 +273,7 @@ vec2 poolSlope(vec2 xz) {
 		float rr = length(dv) + 0.001;
 		float s = rr - r.z * 34.0;
 		float e = exp(-s * s / 520.0) * exp(-r.z * 0.32) * r.w * smoothstep(0.0, 0.5, r.z);
-		g += dv / rr * e * 0.075 * cos(s / 5.0);
+		g += dv / rr * e * 0.1 * cos(s / 5.0);
 	}
 	return g;
 }
@@ -282,7 +321,7 @@ void main() {
 	float tw = (uWallZ - E.z) / I.z;
 	vec3 col;
 	if (tp < tw) col = poolShade(E + I * tp, I);
-	else col = wallAt((E + I * tw).xy);
+	else col = wallAt((E + I * tw).xy, 1.0, 1.0);
 	o = vec4(toSRGB(tone(col)) + dither(gl_FragCoord.xy), 1.0);
 }
 `;
@@ -308,6 +347,8 @@ vec3 topShade(vec3 P) {
 	vec3 a = noised(vec2(q.x / 170.0, q.y / 42.0 - uFlow.w), 4u);
 	vec3 b = noised(vec2(q.x / 70.0 + 9.0, q.y / 20.0 - uFlow.w * 1.6), 5u);
 	vec2 g = vec2(a.y / 170.0, a.z / 42.0) * 0.8 + vec2(b.y / 70.0, b.z / 20.0) * 0.12;
+	// nearing the edge the water speeds up and turns glassy
+	g *= mix(0.3, 1.0, smoothstep(0.0, 0.55 * uDepth, -P.z));
 	vec3 n = normalize(vec3(-g.x, -1.0, -g.y));
 	vec3 V = normalize(uEye - P);
 	vec3 R = reflect(-V, n);
@@ -320,12 +361,17 @@ vec3 topShade(vec3 P) {
 vec4 faceOverlay(vec3 P) {
 	vec2 size = uSlab.zw - uSlab.xy;
 	vec2 q = P.xy - uSlab.xy;
-	vec4 f = film(q, size.y, 1.0);
+	vec4 f = film(q, size.y, 2.0);
 
 	// the sheet wraps the rounded lip and the two upright edges
+	// the curve over the lip: its thickness wavers slowly along the edge, with
+	// fine strands where the water leaves it
 	float lipN = noised(vec2(q.x / 210.0, uPool.w), 7u).x;
-	float lipR = uBevel.x * (1.0 + 0.22 * lipN + 0.5 * uSurge.z);
-	float sy = clamp(1.0 - q.y / lipR, 0.0, 1.0);
+	float strand = noised(vec2(q.x / 38.0, uPool.w * 3.0), 11u).x;
+	float lipR = uBevel.x * (1.0 + 0.3 * lipN + 0.16 * strand + 0.6 * uSurge.z);
+	// the sheet eases off the curve onto the face, with no crease
+	float u = clamp(q.y / (1.6 * lipR), 0.0, 1.0);
+	float sy = sin(1.5708 * (1.0 - u * u * (3.0 - 2.0 * u)));
 	float sxl = clamp(1.0 - q.x / uBevel.y, 0.0, 1.0);
 	float sxr = clamp(1.0 - (size.x - q.x) / uBevel.y, 0.0, 1.0);
 	vec2 s = vec2(sxr - sxl, -sy);
@@ -335,11 +381,32 @@ vec4 faceOverlay(vec3 P) {
 	vec3 V = normalize(uEye - P);
 	vec3 R = reflect(-V, n);
 	float F = schlick(dot(n, V), 0.02);
-	vec3 add = F * env(P, R);
-	// light through the moving film, gathered into faint lines on the stone
-	add += LIGHT * f.z * 0.0042 * (1.0 - 0.6 * q.y / size.y);
+	// the light behind the viewer lights the lip; on the flat face it shows as
+	// glints, where a ripple tips the reflection up far enough. Measured from
+	// where the calm sheet would reflect, so they thin out evenly down the face
+	// on any screen, and are brightest at the steepest ripples
+	float onFace = 1.0 - smoothstep(0.0, 0.25, sy);
+	vec3 R0 = reflect(-V, vec3(0.0, -sy, sqrt(max(1.0 - sy * sy, 0.0))));
+	vec3 add = F * envK(P, R, 1.0, 3.5);
+	add += F * glint(R0.y - R.y, q.y / size.y) * onFace;
+
+	// just under the lip the sheet is smooth and glassy, lit from inside by the
+	// light it carried over the edge, with fine streaks from the edge down
+	vec3 st = noised(vec2(q.x / 4.0, q.y / 70.0 - uFlow2.y), 9u);
+	float lipGlow = exp(-q.y / (20.0 + 14.0 * uSurge.z)) * (0.8 + 0.5 * st.x);
+	add += LIGHT * 0.005 * lipGlow * (1.0 + uSurge.z);
+
+	// caustics, brightest near the light above, thinning toward the foot
+	float near = 0.3 + 0.7 * exp(-q.y / (0.45 * size.y));
+	add += LIGHT * f.z * 0.0024 * near;
+
+	// where the sheet runs into the pool it thickens and churns a little
+	float foot = exp(-(size.y - q.y) / 5.0);
+	float ch = noised(vec2(q.x / 9.0, uFlow2.z), 10u).x;
+	add += LIGHT * 0.02 * foot * (0.6 + ch) * (1.0 + uSurge.w);
+
 	// where the words are, the sheet stays quiet
-	vec2 tm = textureLod(uText, q / size, 2.5).rg;
+	vec2 tm = textureLod(uText, q / size, 3.0).rg;
 	float words = clamp(tm.r + tm.g, 0.0, 1.0);
 	add *= mix(1.0, uBevel.z, words * (1.0 - sy));
 

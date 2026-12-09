@@ -1,501 +1,336 @@
-// The journal: a real 3D object built from HTML, so its words stay text.
-// Two boards, a few sheets under each page, the two open pages, and, while a page
-// turns, leaves that bend as they swing over the spine (each leaf is three hinged
-// strips, each showing its slice of the page). Light falls from the upper left, so a
-// lifting leaf brightens, then darkens as it turns away, and shades the page under it.
+// The book at rest, drawn under the HTML pages: its shadow on the picture and on the
+// bars, the two cloth boards, the block of pages with its rounded, stacked edges, and
+// the two open sheets that rise out of the gutter. It only redraws when the view
+// changes (a resize, or the gentle parallax of a mouse), never on its own.
 
-import { page } from './pages.js';
-import { glyph } from './glyphs.js';
+import { context, program, mesh, drawMesh, freeMesh, gridIndex, cameraMatrix } from './gl.js';
+import { GUTTER, PAPER } from './glsl.js';
 
-const N = 3; // strips per leaf
-const BEND = 30; // degrees the free edge leads at mid-turn
-const LX = -0.5;
-const LZ = 0.866; // light direction in the leaf's plane of rotation
-const STAGGER = 0.3;
-const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const SHADOW_VS = /* glsl */ `
+in vec2 aP;
+uniform mat4 uVP;
+uniform float uZ;
+out vec2 vP;
+void main() { vP = aP; gl_Position = uVP * vec4(aP, uZ, 1.0); }
+`;
+const SHADOW_FS = /* glsl */ `
+in vec2 vP;
+uniform vec4 uRect;   // the book's footprint: centre xy, half size xy
+uniform vec2 uOff;    // where the key light throws it
+out vec4 o;
+float sdBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+void main() {
+	vec2 p = vP - uRect.xy;
+	float key = sdBox(p - uOff, uRect.zw, 14.0);
+	float near = sdBox(p - uOff * 0.3, uRect.zw, 4.0);
+	float a1 = 1.0 - smoothstep(-26.0, 64.0, key);
+	float a2 = 1.0 - smoothstep(-3.0, 12.0, near);
+	float a = 1.0 - (1.0 - 0.62 * a1) * (1.0 - 0.6 * a2);
+	o = vec4(0.0, 0.0, 0.0, a);
+}
+`;
 
-const easeInOut = (t) => 0.5 - 0.5 * Math.cos(Math.PI * t);
-const easeOut = (t) => 1 - (1 - t) * (1 - t) * (1 - t);
-const smooth = (t) => t * t * (3 - 2 * t);
-const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const SOLID_VS = /* glsl */ `
+in vec3 aP;
+in vec3 aN;
+in vec2 aL;
+uniform mat4 uVP;
+out vec3 vN;
+out vec2 vL;
+out vec3 vW;
+void main() { vN = aN; vL = aL; vW = aP; gl_Position = uVP * vec4(aP, 1.0); }
+`;
+// the boards: a dark blue-black book cloth
+const CLOTH_FS = /* glsl */ `
+${PAPER}
+in vec3 vN;
+in vec2 vL;
+in vec3 vW;
+uniform vec3 uCloth;
+uniform vec4 uBlock;   // the block of pages on this board, in board coordinates: u0 v0 u1 v1
+out vec4 o;
+void main() {
+	vec3 N = normalize(vN);
+	float lam = max(dot(N, uL), 0.0);
+	float lit = 0.55 + 0.75 * lam;
+	// the weave, barely there
+	float w = (vnoise(vL * vec2(1.6, 0.35)) - 0.5) * 0.05 + (vnoise(vL * vec2(0.35, 1.6) + 9.0) - 0.5) * 0.05;
+	// the pages sit on the board: a dark line where they touch it
+	vec2 q = max(max(uBlock.xy - vL, vL - uBlock.zw), 0.0);
+	float dist = length(q);
+	float ao = N.z > 0.5 ? 1.0 - 0.55 * exp(-dist / 2.2) : 1.0;
+	// a soft highlight on the board's top edge, where the cloth turns over
+	vec3 c = uCloth * lit * ao * (1.0 + w);
+	o = vec4(c, 1.0);
+}
+`;
+// the stacked page edges: a rounded fore-edge with a line for every few sheets
+const FAN_FS = /* glsl */ `
+${PAPER}
+in vec3 vN;
+in vec2 vL;   // x: along the edge (px), y: 0 at the top sheet to 1 at the board
+in vec3 vW;
+uniform float uSheets;
+uniform float uSpine;
+out vec4 o;
+void main() {
+	vec3 N = normalize(vN);
+	float t = vL.y;
+	float k = t * uSheets + (vnoise(vec2(vL.x * 0.012, 0.0)) - 0.5) * 0.35;
+	float line = 1.0 - smoothstep(0.0, 0.38, abs(fract(k) - 0.5) * 2.0);
+	// where the sheets crowd into the spine their edges merge
+	line *= smoothstep(6.0, 80.0, abs(vW.x - uSpine));
+	float sheet = (hash21(vec2(floor(k), 7.0)) - 0.5) * 0.05;
+	float lit = 0.78 + 0.30 * max(dot(N, uL), 0.0);
+	vec3 c = uPaper * vec3(0.95, 0.935, 0.90) * lit * (1.0 + sheet) * (1.0 - 0.22 * line);
+	c *= mix(1.0, 0.80, smoothstep(0.2, 1.0, t));
+	c *= falloff(vW.xy);
+	o = vec4(c, 1.0);
+}
+`;
 
-// clones carry no ids (the static page keeps them) and are never focusable
-const clone = (html) => html.replace(/ id="/g, ' data-id="');
+const PAGE_VS = /* glsl */ `
+${GUTTER}
+in vec2 aUV;
+uniform mat4 uVP;
+uniform float uSide;
+uniform float uSpine;
+uniform float uBottom;
+out vec2 vUV;
+out vec3 vN;
+out vec3 vW;
+void main() {
+	vec3 w = vec3(uSpine + uSide * aUV.x, uBottom + aUV.y, gz(aUV.x));
+	vN = normalize(vec3(-gdz(aUV.x) * uSide, 0.0, 1.0));
+	vUV = aUV;
+	vW = w;
+	gl_Position = uVP * vec4(w, 1.0);
+}
+`;
+const PAGE_FS = /* glsl */ `
+${PAPER}
+in vec2 vUV;
+in vec3 vN;
+in vec3 vW;
+uniform float uSeed;
+uniform vec2 uSize;
+out vec4 o;
+void main() {
+	vec3 N = normalize(vN);
+	vec3 c = paper(vUV, uSeed) * lightTerm(N) * gutterAO(vUV.x) * falloff(vW.xy) * edgeDark(vUV, uSize);
+	o = vec4(c, 1.0);
+}
+`;
 
-export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }) {
-	root.innerHTML =
-		`<div class="board bl"></div><div class="board br"></div><div class="spine"></div>` +
-		`<div class="sheets l" aria-hidden="true"><i></i><i></i><i></i></div><div class="sheets r" aria-hidden="true"><i></i><i></i><i></i></div>` +
-		`<div class="paper l static"><div class="content"></div><div class="cast"></div></div>` +
-		`<div class="paper r static"><div class="content"></div><div class="cast"></div></div>`;
+export const LIGHT = (() => {
+	const v = [-0.42, 0.5, 1.0];
+	const l = Math.hypot(...v);
+	return v.map((x) => x / l);
+})();
 
-	// closed from the first paint, so nothing of the open book shows before the cover lifts
-	if (!reduce.matches) root.classList.add('closed');
+/** The u positions of a page's columns, packed close where it curves into the gutter. */
+export function pageColumns(W, n) {
+	const us = new Float32Array(n + 1);
+	for (let i = 0; i <= n; i++) us[i] = W * Math.pow(i / n, 1.7);
+	return us;
+}
 
-	const el = {
-		pl: root.querySelector('.paper.l .content'),
-		pr: root.querySelector('.paper.r .content'),
-		pageL: root.querySelector('.paper.l'),
-		castL: root.querySelector('.paper.l .cast'),
-		castR: root.querySelector('.paper.r .cast'),
-		grabL: grabs.l,
-		grabR: grabs.r,
+export function createBook(canvas) {
+	const gl = context(canvas);
+	if (!gl) return null;
+	const P = {
+		shadow: program(gl, SHADOW_VS, SHADOW_FS),
+		cloth: program(gl, SOLID_VS, CLOTH_FS),
+		fan: program(gl, SOLID_VS, FAN_FS),
+		page: program(gl, PAGE_VS, PAGE_FS),
 	};
+	const VP = new Float32Array(16);
+	let M = null; // meshes for the current layout
+	let L = null;
 
-	let mode = 'spread';
-	let pageW = 400;
-	let cur = 0;
-	let shownL = -1;
-	let shownR = -1;
-	let T = null; // the turn in progress
-	let queued = null;
-	let raf = 0;
+	function gutterZ(u) {
+		const g = L.gut;
+		return -g[0] * Math.exp(-u / g[1]) - g[2] * Math.exp(-u / g[3]);
+	}
 
-	function setStatic(side, i, force) {
-		if (side === 'l') {
-			if (shownL === i && !force) return;
-			shownL = i;
-			el.pl.innerHTML = page(i, 'l', mode);
-			el.pageL.toggleAttribute('aria-hidden', mode !== 'spread');
-		} else {
-			if (shownR === i && !force) return;
-			shownR = i;
-			el.pr.innerHTML = page(i, 'r', mode);
+	function build(layout) {
+		L = layout;
+		if (M) for (const k in M) freeMesh(gl, M[k]);
+		const { W, H, f, o, Tp, tb } = L;
+		const zTop = -Tp; // the board's top
+		// the picture-plane shadow: a quad well past the book
+		{
+			const x0 = L.spine - W - f - o - 160;
+			const x1 = L.spine + W + f + o + 160;
+			const y0 = L.bottom - f - o - 160;
+			const y1 = L.bottom + H + f + o + 160;
+			M = {};
+			M.shadow = mesh(gl, new Float32Array([x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1]), [[P.shadow.a.aP, 2]]);
 		}
-	}
-
-	function syncGrabs() {
-		// only a committed turn counts: a peeking corner must not hide the edge it is lifted from
-		const at = T && T.kind === 'auto' ? T.to : cur;
-		el.grabL.disabled = at <= 0;
-		el.grabR.disabled = at >= count - 1;
-	}
-
-	// ---- leaves ----
-
-	function face(html, side, strip) {
-		// each face reaches 1px into the next strip so no seam shows between them
-		const off = side === 'r' ? `calc(var(--W) * ${-strip / N})` : `calc(var(--W) * ${-(N - 1 - strip) / N}${strip < N - 1 ? ' + 1px' : ''})`;
-		return `<div class="face ${side === 'r' ? 'f' : 'b'}"><div class="paper ${side}" style="left:${off}"><div class="content">${html}</div></div><i class="shade"></i></div>`;
-	}
-
-	function makeLeaf(k, cover) {
-		const root2 = document.createElement('div');
-		root2.className = cover ? 'leaf cover' : 'leaf';
-		root2.setAttribute('aria-hidden', 'true');
-		root2.inert = true;
-		const front = cover ? null : clone(page(k, 'r', mode));
-		const back = clone(page(cover ? k : k + 1, 'l', mode));
-		const segs = [];
-		const shades = [];
-		let parent = root2;
-		const n = cover ? 1 : N;
-		for (let s = 0; s < n; s++) {
-			const seg = document.createElement('div');
-			seg.className = 'seg';
-			if (cover) {
-				seg.innerHTML =
-					`<div class="face f coverface"><div class="emblem">${glyph('projects')}</div><i class="shade"></i></div>` +
-					`<div class="face b coverback"><div class="paper l"><div class="content">${back}</div></div><i class="shade"></i></div>`;
-			} else {
-				if (s > 0) seg.style.left = `calc(var(--W) / ${N})`;
-				if (s === n - 1) seg.className = 'seg end';
-				seg.innerHTML = face(front, 'r', s) + face(back, 'l', s);
-			}
-			const sh = seg.querySelectorAll(':scope > .face > .shade');
-			shades.push({ f: sh[0], b: sh[1], fs: '', bs: '' });
-			parent.appendChild(seg);
-			segs.push(seg);
-			parent = seg;
+		// the boards: one box per side, its local coordinates in px from the spine and the foot
+		const solid = (pa) => [
+			[pa.a.aP, 3],
+			[pa.a.aN, 3],
+			[pa.a.aL, 2],
+		];
+		for (const side of [-1, 1]) {
+			const v = [];
+			const U0 = 0;
+			const U1 = W + f + o;
+			const V0 = -f - o;
+			const V1 = H + f + o;
+			const z0 = zTop - tb;
+			const z1 = zTop;
+			const X = (u) => L.spine + side * u;
+			const Y = (vv) => L.bottom + vv;
+			const quad = (p, n, l) => {
+				// p: 4 corners [x,y,z], n: normal, l: 4 local coords
+				for (const i of [0, 1, 2, 0, 2, 3]) v.push(...p[i], ...n, ...l[i]);
+			};
+			// top
+			quad(
+				[[X(U0), Y(V0), z1], [X(U1), Y(V0), z1], [X(U1), Y(V1), z1], [X(U0), Y(V1), z1]],
+				[0, 0, 1],
+				[[U0, V0], [U1, V0], [U1, V1], [U0, V1]],
+			);
+			// front (towards the viewer, the foot)
+			quad(
+				[[X(U0), Y(V0), z0], [X(U1), Y(V0), z0], [X(U1), Y(V0), z1], [X(U0), Y(V0), z1]],
+				[0, -1, 0],
+				[[U0, V0 - 3], [U1, V0 - 3], [U1, V0], [U0, V0]],
+			);
+			// outer side
+			quad(
+				[[X(U1), Y(V0), z0], [X(U1), Y(V1), z0], [X(U1), Y(V1), z1], [X(U1), Y(V0), z1]],
+				[side, 0, 0],
+				[[U1 + 3, V0], [U1 + 3, V1], [U1, V1], [U1, V0]],
+			);
+			// head
+			quad(
+				[[X(U1), Y(V1), z0], [X(U0), Y(V1), z0], [X(U0), Y(V1), z1], [X(U1), Y(V1), z1]],
+				[0, 1, 0],
+				[[U1, V1 + 3], [U0, V1 + 3], [U0, V1], [U1, V1]],
+			);
+			M['board' + side] = mesh(gl, new Float32Array(v), solid(P.cloth));
 		}
-		return { el: root2, segs, shades, k, zR: 0, zL: 0, p: -1 };
-	}
-
-	function shadeFace(o, which, d) {
-		// d: how squarely the face meets the light; flat on the table is LZ
-		let bg;
-		let a;
-		if (d < LZ) {
-			bg = 'd';
-			a = ((LZ - d) / LZ) * 0.56;
-		} else {
-			bg = 'l';
-			a = ((d - LZ) / (1 - LZ)) * 0.15;
-		}
-		const node = o[which];
-		const key = which + 's';
-		if (o[key] !== bg) {
-			o[key] = bg;
-			node.className = bg === 'd' ? 'shade' : 'shade lit';
-		}
-		node.style.opacity = a < 0.004 ? '0' : a.toFixed(3);
-	}
-
-	/** p: 0 = lying on the right, 1 = lying on the left. */
-	function setLeaf(L, p, dir) {
-		if (L.p === p) return;
-		L.p = p;
-		const a = -180 * p;
-		const bend = BEND * Math.sin(Math.PI * p) * dir;
-		const lift = L.zR + (L.zL - L.zR) * smooth(p) + Math.sin(Math.PI * p) * 2;
-		L.el.style.transform = `translateZ(${lift.toFixed(2)}px)`;
-		let prev = 0;
-		const n = L.segs.length;
-		for (let s = 0; s < n; s++) {
-			const abs = n === 1 ? a : a - bend * (s === 0 ? 0 : s === 1 ? 0.45 : 1);
-			L.segs[s].style.transform = `rotateY(${(abs - prev).toFixed(2)}deg)`;
-			prev = abs;
-			const r = (abs * Math.PI) / 180;
-			const sn = Math.sin(r);
-			const cs = Math.cos(r);
-			shadeFace(L.shades[s], 'f', LX * sn + LZ * cs);
-			shadeFace(L.shades[s], 'b', -LX * sn - LZ * cs);
-		}
-	}
-
-	function setCasts() {
-		// the page under a lifting leaf darkens near the spine, most at a quarter turn
-		let r = 0;
-		let l = 0;
-		let wr = 0;
-		let wl = 0;
-		for (const L of T.leaves) {
-			const p = L.p;
-			if (p > 0 && p < 0.5) {
-				const v = Math.sin(Math.PI * 2 * p);
-				if (v > r) {
-					r = v;
-					wr = Math.cos(Math.PI * p);
+		// the block of pages: a rounded edge running along the head, the fore-edge and the foot
+		const us = pageColumns(W, 40);
+		for (const side of [-1, 1]) {
+			const path = []; // [u, v, nu, nv]
+			for (let i = 0; i < us.length - 1; i++) path.push([us[i], H, 0, 1]);
+			const rc = 3;
+			const arc = (cu, cv, a0, a1) => {
+				for (let k = 0; k <= 6; k++) {
+					const a = a0 + ((a1 - a0) * k) / 6;
+					path.push([cu + Math.cos(a) * rc, cv + Math.sin(a) * rc, Math.cos(a), Math.sin(a)]);
 				}
-			} else if (p >= 0.5 && p < 1) {
-				const v = Math.sin(Math.PI * 2 * (p - 0.5));
-				if (v > l) {
-					l = v;
-					wl = -Math.cos(Math.PI * p);
+			};
+			arc(W - rc, H - rc, Math.PI / 2, 0);
+			for (let k = 1; k < 12; k++) path.push([W, H - rc - ((H - 2 * rc) * k) / 12, 1, 0]);
+			arc(W - rc, rc, 0, -Math.PI / 2);
+			for (let i = us.length - 2; i >= 0; i--) path.push([us[i], 0, 0, -1]);
+			const K = 10;
+			const v = [];
+			let along = 0;
+			for (let i = 0; i < path.length; i++) {
+				const [u, vv, nu, nv] = path[i];
+				if (i > 0) along += Math.hypot(u - path[i - 1][0], vv - path[i - 1][1]);
+				const top = gutterZ(u);
+				for (let k = 0; k <= K; k++) {
+					const t = ((k / K) * Math.PI) / 2;
+					const out = f * Math.sin(t);
+					const z = top + (zTop - top) * (1 - Math.cos(t));
+					const depth = zTop - top;
+					// outward and up: the quarter round's normal
+					let nx = -depth * Math.sin(t);
+					let nz = f * Math.cos(t);
+					const l = Math.hypot(nx, nz) || 1;
+					nx /= l;
+					nz /= l;
+					v.push(L.spine + side * (u + nu * out), L.bottom + vv + nv * out, z, side * nu * nx, nv * nx, nz, along, k / K);
 				}
 			}
-		}
-		el.castR.style.opacity = (r * 0.42).toFixed(3);
-		el.castR.style.transform = `scaleX(${(0.15 + 0.85 * wr).toFixed(3)})`;
-		el.castL.style.opacity = (l * 0.42).toFixed(3);
-		el.castL.style.transform = `scaleX(${(0.15 + 0.85 * wl).toFixed(3)})`;
-	}
-
-	// ---- turning ----
-
-	function begin(to, kind) {
-		const from = cur;
-		const dir = to > from ? 1 : -1;
-		const ks = [];
-		if (dir > 0) for (let k = from; k < to; k++) ks.push(k);
-		else for (let k = from - 1; k >= to; k--) ks.push(k);
-		const leaves = ks.map((k) => {
-			const L = makeLeaf(k);
-			L.zR = 1 + (count - k) * 0.5;
-			L.zL = 1 + (k + 1) * 0.5;
-			return L;
-		});
-		if (dir > 0) setStatic('r', to);
-		else setStatic('l', to);
-		for (const L of leaves) {
-			root.appendChild(L.el);
-			setLeaf(L, dir > 0 ? 0 : 1, dir);
-		}
-		T = { from, to, dir, leaves, kind, g: 0, tw: null };
-		// a corner lifted on hover, or a page held by the hand, is not yet a choice:
-		// the pins and the address change only once the turn is on its way
-		if (kind === 'auto') onSection(to);
-		syncGrabs();
-		return T;
-	}
-
-	function apply() {
-		const n = T.leaves.length;
-		const span = 1 + (n - 1) * STAGGER;
-		for (let i = 0; i < n; i++) {
-			let q = clamp01(T.g * span - i * STAGGER);
-			if (n > 1) q = smooth(q);
-			setLeaf(T.leaves[i], T.dir > 0 ? q : 1 - q, T.dir);
-		}
-		setCasts();
-	}
-
-	function finish(done) {
-		const t = T;
-		T = null;
-		if (t.cover) {
-			root.classList.remove('closed');
-		} else if (done) {
-			cur = t.to;
-			if (t.dir > 0) setStatic('l', t.to);
-			else setStatic('r', t.to);
-		} else {
-			if (t.dir > 0) setStatic('r', t.from);
-			else setStatic('l', t.from);
-			onSection(t.from);
-		}
-		for (const L of t.leaves) L.el.remove();
-		el.castR.style.opacity = '0';
-		el.castL.style.opacity = '0';
-		syncGrabs();
-		if (done && !t.cover) onTurnEnd(cur);
-		if (queued !== null) {
-			const q = queued;
-			queued = null;
-			if (q !== cur) turnTo(q);
-		}
-	}
-
-	function tween(g1, dur, ease) {
-		T.tw = { g0: T.g, g1, t0: performance.now(), dur: Math.max(1, dur), ease };
-		loop();
-	}
-
-	function frame(now) {
-		raf = 0;
-		if (!T || !T.tw) return;
-		const tw = T.tw;
-		const t = clamp01((now - tw.t0) / tw.dur);
-		T.g = tw.g0 + (tw.g1 - tw.g0) * tw.ease(t);
-		apply();
-		if (t >= 1) {
-			T.tw = null;
-			if (T.g >= 1) finish(true);
-			else if (T.g <= 0) finish(false);
-			return;
-		}
-		loop();
-	}
-	function loop() {
-		if (!raf && !document.hidden) raf = requestAnimationFrame(frame);
-	}
-	document.addEventListener('visibilitychange', () => {
-		if (!document.hidden && T && T.tw) loop();
-	});
-
-	function instant(to) {
-		cur = to;
-		setStatic('l', to);
-		setStatic('r', to);
-		onSection(to);
-		syncGrabs();
-		root.classList.remove('swap');
-		void root.offsetWidth;
-		root.classList.add('swap');
-		onTurnEnd(cur);
-	}
-
-	function turnTo(to) {
-		to = Math.max(0, Math.min(count - 1, to));
-		if (T) {
-			if (T.cover) {
-				queued = to;
-				return;
-			}
-			if (T.kind === 'drag') return;
-			if (T.kind === 'peek') {
-				// a click on the corner that was peeking: carry on from where it is
-				if (T.to === to) {
-					T.kind = 'auto';
-					onSection(to);
-					syncGrabs();
-					tween(1, 900 * (1 - T.g) + 200, easeOut);
-					return;
+			const idx = [];
+			for (let i = 0; i < path.length - 1; i++)
+				for (let k = 0; k < K; k++) {
+					const a = i * (K + 1) + k;
+					const b = a + 1;
+					const c = a + K + 1;
+					const d = c + 1;
+					idx.push(a, c, d, a, d, b);
 				}
-				finish(false);
-			} else {
-				queued = to;
-				return;
-			}
+			M['fan' + side] = mesh(gl, new Float32Array(v), solid(P.fan), new Uint16Array(idx));
 		}
-		if (to === cur) return;
-		if (reduce.matches) return instant(to);
-		begin(to, 'auto');
-		const n = T.leaves.length;
-		tween(1, 1150 + (n - 1) * 260, easeInOut);
-	}
-
-	// ---- the corner: peek on hover, drag to turn, click to turn ----
-
-	function peek(dir, on) {
-		root.classList.toggle(dir > 0 ? 'peek-r' : 'peek-l', on);
-		if (reduce.matches) return;
-		if (on) {
-			if (T) return;
-			const to = cur + dir;
-			if (to < 0 || to >= count) return;
-			begin(to, 'peek');
-			tween(0.085, 520, easeOut);
-		} else if (T && T.kind === 'peek') {
-			tween(0, 360, easeOut);
-		}
-	}
-
-	// where a further turn starts from: a turn already on its way counts as done
-	const base = () => (T && T.kind === 'auto' ? (queued ?? T.to) : cur);
-
-	let drag = null;
-	function down(e) {
-		if (e.button !== 0) return;
-		if (T && T.cover) return;
-		const onGrab = e.target.closest('.grab');
-		if (e.pointerType === 'mouse' && !onGrab) return; // a mouse selects text elsewhere
-		drag = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, dir: 0, hist: [[e.timeStamp, e.clientX]], grab: onGrab };
-	}
-	function move(e) {
-		if (!drag || e.pointerId !== drag.id) return;
-		const dx = e.clientX - drag.x;
-		const dy = e.clientY - drag.y;
-		if (!drag.on) {
-			if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.3) {
-				if (Math.abs(dy) > 14) drag = null; // a scroll
-				return;
-			}
-			const dir = dx < 0 ? 1 : -1;
-			const to = cur + dir;
-			if (to < 0 || to >= count) {
-				drag = null;
-				return;
-			}
-			if (T && T.kind === 'peek' && T.to === to) T.kind = 'drag';
-			else {
-				if (T) finish(false);
-				if (reduce.matches) {
-					drag.on = true;
-					drag.dir = dir;
-					drag.reduced = true;
-					return;
+		// the two open sheets
+		{
+			const v = new Float32Array(us.length * 2 * 2);
+			let k = 0;
+			for (const vv of [0, H])
+				for (let i = 0; i < us.length; i++) {
+					v[k++] = us[i];
+					v[k++] = vv;
 				}
-				begin(to, 'drag');
-			}
-			T.tw = null;
-			drag.on = true;
-			drag.dir = dir;
-			if (e.pointerType === 'mouse') document.body.classList.add('dragging');
-			try {
-				surface.setPointerCapture(e.pointerId);
-			} catch {}
-		}
-		drag.hist.push([e.timeStamp, e.clientX]);
-		if (drag.hist.length > 6) drag.hist.shift();
-		if (drag.reduced) return;
-		// the page's free edge follows the hand: edge x = spine + W cos(angle)
-		const u = (-dx * drag.dir) / pageW;
-		T.g = mode === 'single' && drag.dir < 0 ? clamp01(u * 0.9) : Math.acos(Math.max(-1, Math.min(1, 1 - u))) / Math.PI;
-		apply();
-		e.preventDefault();
-	}
-	function up(e) {
-		if (!drag || e.pointerId !== drag.id) return;
-		const d = drag;
-		drag = null;
-		document.body.classList.remove('dragging');
-		if (!d.on) return; // a click: the button's own handler turns
-		const h = d.hist;
-		const [t0, x0] = h[0];
-		const [t1, x1] = h[h.length - 1];
-		const v = ((x1 - x0) / Math.max(1, t1 - t0)) * -d.dir; // px/ms toward the turn
-		if (d.reduced) {
-			if (Math.abs(e.clientX - d.x) > 60 || v > 0.3) instant(cur + d.dir);
-			return;
-		}
-		suppressClick = true;
-		setTimeout(() => (suppressClick = false), 0);
-		if (T.g > 0.32 || v > 0.35) {
-			T.kind = 'auto';
-			onSection(T.to);
-			syncGrabs();
-			tween(1, 700 * (1 - T.g) + 160, easeOut);
-		} else {
-			T.kind = 'auto';
-			tween(0, 420 * T.g + 120, easeOut);
-		}
-	}
-	let suppressClick = false;
-	surface.addEventListener('pointerdown', down);
-	surface.addEventListener('pointermove', move);
-	surface.addEventListener('pointerup', up);
-	surface.addEventListener('pointercancel', up);
-	surface.addEventListener(
-		'click',
-		(e) => {
-			if (suppressClick) {
-				e.preventDefault();
-				e.stopPropagation();
-			}
-		},
-		true,
-	);
-	el.grabR.addEventListener('click', () => turnTo(base() + 1));
-	el.grabL.addEventListener('click', () => turnTo(base() - 1));
-	el.grabR.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && peek(1, true));
-	el.grabR.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && peek(1, false));
-	el.grabL.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && peek(-1, true));
-	el.grabL.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && peek(-1, false));
-
-	// ---- the cover opening, once ----
-
-	function open(delay = 300, dur = 1500) {
-		if (reduce.matches) return root.classList.remove('closed');
-		root.classList.add('closed');
-		const L = makeLeaf(cur, true);
-		L.zR = 4;
-		L.zL = 1.5;
-		root.appendChild(L.el);
-		setLeaf(L, 0, 1);
-		T = { from: cur, to: cur, dir: 1, leaves: [L], kind: 'cover', cover: true, g: 0, tw: null };
-		setTimeout(() => {
-			if (T && T.cover) tween(1, dur, easeInOut);
-		}, delay);
-	}
-	function skipIntro() {
-		if (T && T.cover) {
-			T.g = 1;
-			apply();
-			finish(true);
+			M.page = mesh(gl, v, [[P.page.a.aUV, 2]], gridIndex(us.length - 1, 1));
 		}
 	}
 
-	return {
-		get current() {
-			return cur;
-		},
-		get turning() {
-			return !!T;
-		},
-		setWidth(w) {
-			pageW = w;
-		},
-		setMode(m) {
-			if (T) {
-				queued = null;
-				if (T.cover) skipIntro();
-				else {
-					const to = T.g > 0.5 ? T.to : T.from;
-					for (const L of T.leaves) L.el.remove();
-					T = null;
-					cur = to;
-				}
-			}
-			if (m !== mode) {
-				mode = m;
-				root.dataset.mode = m;
-			}
-			setStatic('l', cur, true);
-			setStatic('r', cur, true);
-			syncGrabs();
-		},
-		show(i) {
-			cur = i;
-			setStatic('l', i, true);
-			setStatic('r', i, true);
-			onSection(i);
-			syncGrabs();
-		},
-		turnTo,
-		next: () => turnTo(base() + 1),
-		prev: () => turnTo(base() - 1),
-		open,
-		skipIntro,
-	};
+	function common(pa) {
+		gl.uniformMatrix4fv(pa.u.uVP, false, VP);
+		if (pa.u.uPaper) gl.uniform3fv(pa.u.uPaper, L.paper);
+		if (pa.u.uL) gl.uniform3fv(pa.u.uL, LIGHT);
+		if (pa.u.uFall) gl.uniform2f(pa.u.uFall, -0.000035, 0.00006);
+		if (pa.u.uGut) gl.uniform4fv(pa.u.uGut, L.gut);
+	}
+
+	function render(cx, cy) {
+		if (!L) return;
+		const w = canvas.width;
+		const h = canvas.height;
+		gl.viewport(0, 0, w, h);
+		gl.clearColor(0, 0, 0, 0);
+		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+		cameraMatrix(VP, L.vw, L.vh, L.D, cx, cy);
+		const { W, H, f, o, Tp, tb } = L;
+
+		// the shadow on the picture
+		gl.disable(gl.DEPTH_TEST);
+		gl.enable(gl.BLEND);
+		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+		gl.useProgram(P.shadow.p);
+		gl.uniformMatrix4fv(P.shadow.u.uVP, false, VP);
+		gl.uniform1f(P.shadow.u.uZ, -Tp - tb - L.lift);
+		gl.uniform4f(P.shadow.u.uRect, L.spine, L.bottom + H / 2, W + f + o, H / 2 + f + o);
+		gl.uniform2f(P.shadow.u.uOff, 16, -24);
+		drawMesh(gl, M.shadow);
+		gl.disable(gl.BLEND);
+
+		gl.enable(gl.DEPTH_TEST);
+		gl.depthFunc(gl.LEQUAL);
+		gl.useProgram(P.cloth.p);
+		common(P.cloth);
+		gl.uniform3fv(P.cloth.u.uCloth, L.cloth);
+		gl.uniform4f(P.cloth.u.uBlock, 0, -f, W + f, H + f);
+		drawMesh(gl, M['board-1']);
+		drawMesh(gl, M.board1);
+
+		gl.useProgram(P.fan.p);
+		common(P.fan);
+		gl.uniform1f(P.fan.u.uSheets, L.sheets);
+		gl.uniform1f(P.fan.u.uSpine, L.spine);
+		drawMesh(gl, M['fan-1']);
+		drawMesh(gl, M.fan1);
+
+		gl.useProgram(P.page.p);
+		common(P.page);
+		gl.uniform2f(P.page.u.uSize, W, H);
+		gl.uniform1f(P.page.u.uSpine, L.spine);
+		gl.uniform1f(P.page.u.uBottom, L.bottom);
+		for (const side of [-1, 1]) {
+			gl.uniform1f(P.page.u.uSide, side);
+			gl.uniform1f(P.page.u.uSeed, side > 0 ? 1.0 : 2.0);
+			drawMesh(gl, M.page);
+		}
+	}
+
+	return { gl, build, render };
 }

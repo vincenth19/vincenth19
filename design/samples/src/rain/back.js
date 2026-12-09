@@ -22,7 +22,7 @@ void main() {
 	vec2 s = vec2(gl_FragCoord.x, uView.y * uPx - gl_FragCoord.y) / uPx;
 	vec3 dir = normalize(vec3(s, 0.0) - uEye);
 	float glow = inscatter(uEye, dir, uEye.z * 4.0);
-	vec3 c = vec3(0.0011, 0.0013, 0.0017) + uLampCol * uHaze * glow;
+	vec3 c = vec3(0.0006, 0.0007, 0.0009) + uLampCol * uHaze * glow;
 	c = toSrgb(c);
 	c += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
 	o = vec4(c, 1.0);
@@ -52,6 +52,10 @@ in vec3 vW;
 in vec3 vN;
 in vec3 vL;
 uniform float uFaceRough;
+uniform float uSheen;
+uniform vec4 uRipples[16]; // world x, world z, age (s), strength
+uniform int uNRipples;
+uniform mat4 uModel;
 out vec4 o;
 ${LIGHT_GLSL}
 float vnoise(vec2 p) {
@@ -69,6 +73,21 @@ float ggx(float NdH, float a) {
 }
 void main() {
 	vec3 n = normalize(vN);
+	// rings spreading from where drops land on the wet top
+	if (n.y < -0.97) {
+		vec2 tilt = vec2(0.0);
+		for (int i = 0; i < 16; i++) {
+			if (i >= uNRipples) break;
+			vec4 rp = uRipples[i];
+			vec2 d = vW.xz - rp.xy;
+			float dist = length(d);
+			float R = 2.0 + rp.z * 55.0;
+			float ring = (dist - R) / (1.6 + rp.z * 6.0);
+			float fade = exp(-rp.z * 5.5) * rp.w;
+			tilt += (d / max(dist, 0.001)) * (ring * exp(-ring * ring)) * fade;
+		}
+		n = normalize(n + vec3(tilt.x, 0.0, tilt.y) * 0.6);
+	}
 	vec3 v = normalize(uEye - vW);
 	vec3 Ld = uLamp - vW;
 	float d2 = dot(Ld, Ld);
@@ -93,7 +112,22 @@ void main() {
 	float aStone = mix(uFaceRough, uFaceRough * 1.2, big);
 	float spec = (ggx(NdH, aFilm) * 0.55 + ggx(NdH, aStone) * 0.45) * Fh / (4.0 * NdV + 0.15);
 	vec3 albedo = vec3(0.012, 0.0125, 0.0135) * (0.85 + 0.3 * fine) * (0.9 + 0.2 * big);
-	vec3 col = uLampCol * E * NdL * (albedo / PI * 3.0 + spec);
+	// honed stone under a film of water scatters a little of the light that
+	// grazes it, so the face is faintly lit from above even with the lamp
+	// behind its plane
+	float wrap = max(dot(n, l) + 0.42, 0.0) / 1.42;
+	vec3 col = uLampCol * E * (albedo / PI * 3.0 * wrap + spec * NdL);
+
+	// the rain-filled air in front, lit by the lamp, is a broad soft light
+	// from high up: the wet face holds a faint sheen of it near the top
+	vec3 lg = normalize(l + mat3(uModel) * vec3(0.0, 0.0, 1.1));
+	vec3 hg = normalize(lg + v);
+	float face = smoothstep(0.7, 0.95, dot(n, mat3(uModel) * vec3(0.0, 0.0, 1.0)));
+	float soft = ggx(max(dot(n, hg), 0.0), 0.36) * (0.02 + 0.98 * pow(1.0 - max(dot(v, hg), 0.0), 5.0)) * max(dot(n, lg), 0.0) / (4.0 * NdV + 0.2);
+	// the film is uneven: water sheets down the face in long soft bands, so
+	// the sheen breaks into faint vertical streaks that the eye slides across
+	float sheet = vnoise(vec2(sp.x * 0.022, sp.y * 0.004)) * 0.8 + vnoise(vec2(sp.x * 0.06, sp.y * 0.01) + 7.0) * 0.2;
+	col += uLampCol * E * soft * face * uSheen * (0.6 + 0.75 * sheet) * (0.8 + 0.4 * big);
 
 	// the glow of the lamp in the haze, reflected by the wet surface
 	vec3 r = reflect(-v, n);
@@ -258,6 +292,7 @@ export function createBack(canvas) {
 		gl.uniform3fv(u.uLampCol, L.color);
 		gl.uniform1f(u.uR0, L.r0);
 		gl.uniform1f(u.uHaze, L.haze);
+		gl.uniform1f(u.uHazeR0, L.hazeR0);
 	}
 
 	function streakUniforms(u, f, L) {
@@ -308,6 +343,9 @@ export function createBack(canvas) {
 		gl.uniformMatrix4fv(slab.u.uModel, false, f.model);
 		gl.uniformMatrix4fv(slab.u.uProj, false, f.proj);
 		gl.uniform1f(slab.u.uFaceRough, f.faceRough);
+		gl.uniform1f(slab.u.uSheen, f.sheen);
+		gl.uniform4fv(slab.u.uRipples, f.ripples);
+		gl.uniform1i(slab.u.uNRipples, f.nRipples);
 		gl.bindVertexArray(slabV.v);
 		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slabV.ib);
 		gl.drawElements(gl.TRIANGLES, slabCount, gl.UNSIGNED_SHORT, 0);

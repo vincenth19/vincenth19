@@ -102,23 +102,6 @@ export function pose(out, rx, ry, at, pivot) {
 	return out;
 }
 
-/**
- * The CSS matrix3d that lays an element (origin 0 0, at left 0 top 0) on the
- * slab's face plane z = 0, seen by the same eye: a plain 2D homography.
- */
-export function faceMatrix(M, ex, ey, P) {
-	const k = 1 / P;
-	// columns of the plane map: d/du, d/dv, origin
-	const ux = M[0], uy = M[1], uz = M[2];
-	const vx = M[4], vy = M[5], vz = M[6];
-	const tx = M[12], ty = M[13], tz = M[14];
-	const h00 = ux - ex * uz * k, h10 = uy - ey * uz * k, h20 = -uz * k;
-	const h01 = vx - ex * vz * k, h11 = vy - ey * vz * k, h21 = -vz * k;
-	const h02 = tx - ex * tz * k, h12 = ty - ey * tz * k, h22 = 1 - tz * k;
-	const f = (n) => (Math.abs(n) < 1e-9 ? 0 : +n.toFixed(7));
-	return `matrix3d(${f(h00)},${f(h10)},0,${f(h20)},${f(h01)},${f(h11)},0,${f(h21)},0,0,1,0,${f(h02)},${f(h12)},0,${f(h22)})`;
-}
-
 /** A seeded random, so the rain is the same on every visit. */
 export function rng(seed) {
 	let s = seed >>> 0;
@@ -143,6 +126,7 @@ uniform vec2 uSpotCos;
 uniform vec3 uLampCol;
 uniform float uR0;
 uniform float uHaze;
+uniform float uHazeR0;
 
 const float PI = 3.14159265;
 
@@ -159,16 +143,18 @@ float lampAt(vec3 p) {
 float inscatter(vec3 o, vec3 dir, float T) {
 	vec3 q = uLamp - o;
 	float b = dot(dir, q);
-	float h = sqrt(max(dot(q, q) - b * b, 0.0) + uR0 * uR0);
-	float I = (atan((T - b) / h) - atan(-b / h)) * uR0 / h;
+	float h = sqrt(max(dot(q, q) - b * b, 0.0) + uHazeR0 * uHazeR0);
+	float I = (atan((T - b) / h) - atan(-b / h)) * uHazeR0 / h;
 	vec3 pc = o + dir * clamp(b, 0.0, T);
-	return I * spotAt(pc);
+	// the rain-thick air soaks up the light on the way out, so the glow
+	// pools near the lamp instead of washing the whole night
+	return pow(I * spotAt(pc), 1.7);
 }
 // the night sky a wet surface reflects: almost black, a little lighter
 // overhead, plus the lamp's glow in the haze
 vec3 sky(vec3 p, vec3 r) {
 	float up = clamp(-r.y, 0.0, 1.0);
-	vec3 base = vec3(0.0016, 0.0019, 0.0024) + vec3(0.0018, 0.0021, 0.0026) * up;
+	vec3 base = vec3(0.0009, 0.001, 0.0013) + vec3(0.0012, 0.0014, 0.0018) * up;
 	return base + uLampCol * uHaze * inscatter(p, r, 6000.0);
 }
 vec3 toSrgb(vec3 c) {

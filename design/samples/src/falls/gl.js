@@ -54,6 +54,7 @@ export function createWater(canvas) {
 		'uWallZ',
 		'uWall',
 		'uFlow',
+		'uFlow2',
 		'uPool',
 		'uSurge',
 		'uRing',
@@ -183,6 +184,7 @@ export function createWater(canvas) {
 		gl.uniform1f(u.uWallZ, st.wallZ);
 		gl.uniform4f(u.uWall, st.wall[0], st.wall[1], st.wall[2], st.wall[3]);
 		gl.uniform4f(u.uFlow, f.flow[0], f.flow[1], f.flow[2], f.flow[3]);
+		gl.uniform4f(u.uFlow2, f.flow2[0], f.flow2[1], f.flow2[2], f.flow2[3]);
 		gl.uniform4f(u.uPool, f.pool[0], f.pool[1], f.pool[2], f.pool[3]);
 		gl.uniform4f(u.uSurge, f.surge[0], f.surge[1], f.surge[2], f.surge[3]);
 		gl.uniform4fv(u.uRing, ringData);
@@ -190,7 +192,7 @@ export function createWater(canvas) {
 		gl.uniform1i(u.uText, 0);
 	}
 
-	/** f: { ex, ey, P, flow[4], pool[4], surge[4], rings: [{x, z, age, amp}] } */
+	/** f: { ex, ey, P, flow[4], flow2[4], pool[4], surge[4], rings: [{x, z, age, amp}] } */
 	function render(f) {
 		for (let i = 0; i < 4; i++) {
 			const r = f.rings[i];

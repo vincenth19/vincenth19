@@ -45,6 +45,7 @@ uniform float uPx;
 uniform float uSpec;
 uniform float uCaustic;
 uniform float uDark;
+uniform float uBody;
 out vec4 o;
 ${LIGHT_GLSL}
 float ggx(float NdH, float a) {
@@ -62,13 +63,13 @@ void main() {
 	float taper = 1.0 + up * st * 0.7 * clamp(-q.y / sy, 0.0, 1.0);
 	vec2 e = vec2(q.x * taper, q.y / sy);
 	float rho = length(e);
-	float aa = 1.3 / (r * uPx);
+	float aa = min(1.0 / (r * uPx), 0.5);
 	float cov = 1.0 - smoothstep(1.0 - aa, 1.0 + aa * 0.4, rho);
 	if (cov <= 0.002) discard;
 
-	// a cap of a sphere, meeting the stone at about 65 degrees
+	// a near-round bead on sealed stone, meeting it at about 80 degrees
 	float rc = min(rho, 1.0);
-	float zc = sqrt(max(1.19 - rc * rc, 0.0));
+	float zc = sqrt(max(1.03 - rc * rc, 0.0));
 	vec3 nl = normalize(vec3(e.x * taper, e.y / sy, zc));
 	mat3 R = mat3(uModel);
 	vec3 n = R * nl;
@@ -78,29 +79,42 @@ void main() {
 	float d2 = dot(Ld, Ld);
 	vec3 l = Ld * inversesqrt(d2);
 	float E = spotAt(vW) / (1.0 + d2 / (uR0 * uR0));
-	vec3 h = normalize(l + v);
+	// the lamp and the lit wet air around it: a light from high up, a little
+	// toward the eye, so the glint sits in the bead's upper part
+	vec3 lg = normalize(l + R * vec3(0.0, 0.0, 1.1));
+	vec3 h = normalize(lg + v);
 	float NdH = max(dot(n, h), 0.0);
-	float NdL = max(dot(n, l), 0.0);
+	float NdL = max(dot(n, lg), 0.0);
 	float NdV = max(dot(n, v), 0.03);
 	float F = 0.02 + 0.98 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
-	float a = clamp(0.05 + 0.25 / (r * uPx), 0.05, 0.16);
+	float a = clamp(0.06 + 0.16 / (r * uPx), 0.06, 0.14);
 	vec3 spec = uLampCol * (E * ggx(NdH, a) * F * NdL / (4.0 * NdV + 0.25) * uSpec);
 
 	vec3 rr = reflect(-v, n);
 	float Fv = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
 	vec3 env = sky(vW, rr) * Fv;
 
-	// lamp light carried through the bead onto the stone opposite the glint
+	// what shows through the bead: the lit air above it, upside down, so
+	// the lower part glows softly and brightest just inside its lower edge
 	vec3 lf = transpose(R) * l;
-	vec2 away = -normalize(lf.xy + vec2(1e-4));
-	float caus = smoothstep(0.05, 0.7, dot(e, away)) * smoothstep(0.98, 0.5, rho) * smoothstep(0.0, 0.35, rho);
-	vec3 cl = uLampCol * (caus * E * uCaustic);
-
-	float rim = smoothstep(0.45, 1.0, rho);
+	vec2 down = -normalize(lf.xy + vec2(1e-4));
+	float t = dot(e, down);
+	float lower = smoothstep(-0.4, 0.85, t);
+	float inside = 1.0 - smoothstep(0.8, 1.0, rho);
+	// small beads read as softly lit discs; larger ones are clear, dark
+	// in the middle, with the light gathered toward the lower edge
+	float clear = smoothstep(2.5, 7.0, r * uPx);
+	float body = mix(0.2 + 0.8 * lower * lower, 0.04 + 1.1 * pow(lower, 3.0) * smoothstep(0.35, 0.85, rho), clear) * inside;
+	vec2 hd = e - down * 0.6;
+	float hot = exp(-dot(hd, hd) * 11.0) * smoothstep(1.6, 3.0, r * uPx);
 	float over = vB.x;
-	float dark = (0.14 + 0.5 * rim) * uDark * mix(1.0, 0.22, over);
+	vec3 trans = uLampCol * (E * (body * uBody * mix(1.0, 0.45, over) + hot * uCaustic));
+
+	// a thin dark line where the bead meets the stone, but not where it glows
+	float edge = smoothstep(0.72, 0.98, rho) * (1.0 - lower * 0.7);
+	float dark = (0.1 + 0.55 * edge) * uDark * mix(1.0, 0.25, over);
 	float al = cov * vB.y;
-	vec3 c = toSrgb(spec + env + cl);
+	vec3 c = toSrgb(spec + env + trans);
 	o = vec4(c * al, dark * al);
 }
 `;
@@ -116,6 +130,7 @@ uniform mat4 uProj;
 out vec2 vS;
 out vec3 vW;
 out vec4 vB;
+out float vAlong;
 void main() {
 	vec2 p0 = aA.xy;
 	vec2 p1 = aA.zw;
@@ -126,6 +141,7 @@ void main() {
 	float w = aB.x * 0.5 + 0.6;
 	vec2 local = mix(p0 - dir * w * 0.5, p1 + dir * w * 0.5, aQ.x) + nrm * aQ.y * w;
 	vS = aQ;
+	vAlong = aB.w - (1.0 - aQ.x) * (L + w);
 	vec4 wp = uModel * vec4(local, 0.0, 1.0);
 	vW = wp.xyz;
 	vB = aB;
@@ -138,6 +154,7 @@ precision highp float;
 in vec2 vS;
 in vec3 vW;
 in vec4 vB;
+in float vAlong;
 uniform mat4 uModel;
 uniform float uSpec;
 uniform float uDark;
@@ -148,26 +165,36 @@ float ggx(float NdH, float a) {
 	float d = NdH * NdH * (a2 - 1.0) + 1.0;
 	return a2 / (PI * d * d);
 }
+float n1(float x) {
+	float i = floor(x);
+	float f = fract(x);
+	float a = fract(sin(i * 127.1) * 43758.5453);
+	float b = fract(sin((i + 1.0) * 127.1) * 43758.5453);
+	return mix(a, b, f * f * (3.0 - 2.0 * f));
+}
 void main() {
 	float s = vS.y;
-	float cov = smoothstep(1.0, 0.35, abs(s));
-	// a thin, smooth film: nearly flat, with a soft meniscus at its edges
-	vec3 nl = normalize(vec3(s * 0.22, 0.0, 1.0));
-	vec3 n = mat3(uModel) * nl;
+	// a band as wide as the drop that left it, soft at the edges, broken up
+	// along its length where the film has already pulled into droplets
+	float cov = smoothstep(1.0, 0.25, abs(s));
+	float patchy = smoothstep(0.25, 0.75, n1(vAlong * 0.11) * 0.7 + n1(vAlong * 0.37 + 9.0) * 0.3);
+	mat3 R = mat3(uModel);
 	vec3 v = normalize(uEye - vW);
 	vec3 Ld = uLamp - vW;
 	float d2 = dot(Ld, Ld);
 	vec3 l = Ld * inversesqrt(d2);
 	float E = spotAt(vW) / (1.0 + d2 / (uR0 * uR0));
-	vec3 h = normalize(l + v);
-	float NdV = max(dot(n, v), 0.05);
-	float F = 0.02 + 0.98 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
-	vec3 spec = uLampCol * (E * ggx(max(dot(n, h), 0.0), 0.2) * F * max(dot(n, l), 0.0) / (4.0 * NdV + 0.25) * uSpec);
-	vec3 env = sky(vW, reflect(-v, n)) * (0.02 + 0.98 * pow(1.0 - NdV, 5.0));
-	float al = cov * vB.y;
+	// the film is smoother than the honed stone: it holds more of the soft
+	// sheen of the lit wet air above
+	vec3 lg = normalize(l + R * vec3(0.0, 0.0, 1.1));
+	vec3 nf = R * vec3(0.0, 0.0, 1.0);
+	vec3 h = normalize(lg + v);
+	float NdV = max(dot(nf, v), 0.05);
+	float sheen = ggx(max(dot(nf, h), 0.0), 0.22) * max(dot(nf, lg), 0.0) / (4.0 * NdV + 0.2);
 	float over = vB.z;
-	vec3 c = toSrgb(spec + env * 1.6) * al * mix(1.0, 0.6, over);
-	o = vec4(c, al * uDark * mix(1.0, 0.0, over));
+	float k = cov * patchy * vB.y * mix(1.0, 0.0, over);
+	vec3 c = uLampCol * (E * uSpec * sheen * 0.06 * k);
+	o = vec4(toSrgb(c), 0.0);
 }
 `;
 
@@ -241,6 +268,7 @@ export function createFront(canvas) {
 		gl.uniform3fv(u.uLampCol, L.color);
 		gl.uniform1f(u.uR0, L.r0);
 		gl.uniform1f(u.uHaze, L.haze);
+		gl.uniform1f(u.uHazeR0, L.hazeR0);
 	}
 
 	function draw(f, L, water, counts) {
@@ -277,12 +305,13 @@ export function createFront(canvas) {
 			gl.uniform1f(bead.u.uSpec, f.beadSpec);
 			gl.uniform1f(bead.u.uCaustic, f.caustic);
 			gl.uniform1f(bead.u.uDark, f.beadDark);
+			gl.uniform1f(bead.u.uBody, f.beadBody);
 			gl.bindVertexArray(beadV.v);
 			gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, counts.beads);
 		}
 
 		// the few drops near the eye: soft, faint light
-		if (nRain) {
+		if (nRain && !f.still) {
 			gl.useProgram(rain.p);
 			const u = rain.u;
 			light(u, L);

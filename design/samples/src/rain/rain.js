@@ -67,7 +67,10 @@ void main() {
 	vec3 T = vec3(aA.x + uSlant * (tc - aB.x), tc, aA.y);
 	vec3 M = 0.5 * (H + T);
 	float own = 0.3 + 0.7 * pow(aB.w, 0.8);
-	streak(T, H, alive, uGain * own * (lampAt(M) + uAmbient), aA.y);
+	// water scatters light mostly onward: drops between the lamp and the eye glow
+	float cosT = dot(normalize(M - uLamp), normalize(uEye - M));
+	float phase = 0.3 + 1.7 * pow(clamp(cosT * 0.5 + 0.5, 0.0, 1.0), 3.0);
+	streak(T, H, alive, uGain * own * (lampAt(M) * phase + uAmbient), aA.y);
 }
 `;
 
@@ -135,7 +138,7 @@ export function makeRain(g) {
 	const { vw, vh, P, ex, ey, left, top, W, D, phone } = g;
 	const speed = phone ? 900 : 1150;
 	const exposure = 1 / 34;
-	const counts = phone ? { back: 230, top: 9, front: 7 } : { back: 380, top: 16, front: 10 };
+	const counts = phone ? { back: 230, top: 9, front: 4 } : { back: 380, top: 16, front: 7 };
 	const back = new Float32Array(counts.back * 8);
 	const tops = new Float32Array(counts.top * 8);
 	const front = new Float32Array(counts.front * 8);
@@ -164,7 +167,7 @@ export function makeRain(g) {
 
 	for (let k = 0; k < counts.back; k++) {
 		// near the slab more often than far away
-		const z = -(D + 16) - P * 2.1 * Math.pow(r(), 1.35);
+		const z = -(D + 16) - P * 1.7 * Math.pow(r(), 1.9);
 		const x = wx(-0.08 * vw + r() * 1.16 * vw, z);
 		drop(back, k, z, x);
 	}
@@ -191,6 +194,7 @@ export function makeRain(g) {
 	return {
 		back,
 		tops,
+		topCount: counts.top,
 		front,
 		splash,
 		nBack: counts.back,
