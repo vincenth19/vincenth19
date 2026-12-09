@@ -55,8 +55,8 @@ mark { background: none; color: inherit; }
 #stone { position: absolute; left: 0; top: 0; display: block; }
 .no-gl #stone { visibility: hidden; }
 
-/* who: beside the point of the stone, and it goes up with it */
-.id { position: absolute; left: var(--id-x, var(--side)); top: var(--id-y, 36px); pointer-events: none; transform-origin: 0 0; }
+/* who: at the top of the column of the names of the sides, and it goes up with the point of the stone */
+.id { position: absolute; left: var(--side); top: 36px; pointer-events: none; transform-origin: 0 0; }
 .id h1 { font-size: 11.5px; letter-spacing: .24em; text-transform: uppercase; color: var(--ink); }
 .id p { color: var(--ink-2); margin-top: 4px; font-size: 12.5px; }
 
@@ -187,23 +187,6 @@ mark { background: none; color: inherit; }
 }
 .tab[aria-selected="true"]::before { opacity: 1; }
 
-.turn {
-	position: fixed; top: var(--arrow-y, 50%);
-	width: 48px; height: 48px; margin: -24px 0 0 -24px;
-	display: grid; place-items: center;
-	background: none; border: 0; padding: 0;
-	cursor: pointer; opacity: .55; transition: opacity .35s;
-	-webkit-tap-highlight-color: transparent;
-	z-index: 3;
-}
-.turn.prev { left: var(--arrow-l, 30%); }
-.turn.next { left: var(--arrow-r, 70%); }
-.turn:focus-visible { opacity: 1; }
-@media (hover: hover) { .turn:hover { opacity: 1; } }
-.turn { color: var(--ink-2); }
-.turn svg { display: block; }
-.turn.prev svg { transform: scaleX(-1); }
-
 .hint { position: fixed; right: 10px; bottom: 10px; padding: 2px 6px; background: var(--void); z-index: 3; margin: 0; font-size: 11px; color: rgb(167 182 172 / 0.42); letter-spacing: .02em; pointer-events: none; }
 .hint .touch, .hint .short { display: none; }
 @media (hover: none) and (pointer: coarse) { .hint .mouse { display: none; } .hint .touch { display: inline; } }
@@ -224,7 +207,6 @@ mark { background: none; color: inherit; }
 	/* the stone and its words end where the bar begins */
 	.world { bottom: calc(var(--bar) + env(safe-area-inset-bottom)); }
 	.nav [role="tablist"] { flex-direction: row; align-items: center; margin-top: 0; }
-	.turn { position: static; margin: 0; width: 44px; height: 44px; }
 	.tab { height: 44px; padding: 0 7px; font-size: 10px; letter-spacing: .15em; }
 	.tab::before { left: 50%; top: auto; bottom: 7px; width: 3px; height: 3px; margin: 0 0 0 -1.5px; }
 	.sample, .hint { bottom: calc(10px + env(safe-area-inset-bottom)); }
@@ -247,21 +229,19 @@ mark { background: none; color: inherit; }
 	.copy-btn { padding: 1.2em 0 1.2em 1em; margin: -1.2em 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.tab, .tab::before, .turn, .face a { transition: none !important; }
+	.tab, .tab::before, .face a { transition: none !important; }
 	.ins { transition: opacity .3s linear; }
 }
 </style>
 </head>
 <body>
 <nav class="nav" aria-label="Sides of the stone">
-	<button class="turn prev" type="button" aria-label="Turn to Contact"></button>
 	<div role="tablist" aria-label="Sections" aria-describedby="how">
 		<button class="tab" role="tab" id="tab-0" aria-controls="face-0" aria-selected="true" type="button">Projects</button>
 		<button class="tab" role="tab" id="tab-1" aria-controls="face-1" aria-selected="false" tabindex="-1" type="button">Writing</button>
 		<button class="tab" role="tab" id="tab-2" aria-controls="face-2" aria-selected="false" tabindex="-1" type="button">Resume</button>
 		<button class="tab" role="tab" id="tab-3" aria-controls="face-3" aria-selected="false" tabindex="-1" type="button">Contact</button>
 	</div>
-	<button class="turn next" type="button" aria-label="Turn to Writing"></button>
 </nav>
 
 <div class="world" id="world">

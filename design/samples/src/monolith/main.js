@@ -13,7 +13,8 @@ import { gfrag, INKFRAG, PFRAG, PVERT, VERT } from './shader.js';
  * the camera goes down the stone as you scroll. The camera looks a little up
  * the stone and stands a little to one side, so one side shows in depth while
  * the lines on the face stay level. Turning the stone (a sideways drag or
- * swipe, the arrows, the arrow keys, the names) brings the next side round.
+ * swipe, the arrow keys, the names) brings the next side round; a flick
+ * spins it on past several sides.
  * Opening Super Space cuts its page into the stone in place of the list.
  */
 
@@ -97,8 +98,6 @@ const idEl = $('#id');
 const spacer = $('#spacer');
 const faces = [...document.querySelectorAll('.face')];
 const tabs = [...document.querySelectorAll('[role="tab"]')];
-const prevBtn = $('.turn.prev');
-const nextBtn = $('.turn.next');
 const live = $('#live');
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -159,8 +158,7 @@ let vw = 1;
 let vh = 1;
 let bar = 0;
 let apexY = 62; // where the point of the stone is on screen one, CSS px
-let frontL = 0; // the face's left edge on screen, and the stone's right edge
-let stoneR = 0;
+let frontL = 0; // the face's left edge on screen
 
 const eye = new Float64Array(3);
 const fwd = new Float64Array(3);
@@ -296,7 +294,6 @@ function layout() {
 	}
 	const total = ppu * (1 + sideFrac);
 	frontL = phone ? Math.max(12, Math.round((vw - total) / 2)) : Math.round((vw - total) / 2);
-	stoneR = frontL + total;
 	focal = (ppu * D) / Math.cos(tilt);
 	uy = 1 / (ppu * Math.cos(tilt));
 	U0 = -W + L.m;
@@ -319,25 +316,70 @@ function layout() {
 		else hi = mid;
 	}
 	camY0 = (lo + hi) / 2;
-	// the name: beside the point, clear of the cap's slope
-	setCamera(camY0, 0);
-	project(APEX[0], APEX[1], APEX[2]);
-	root.style.setProperty('--id-x', `${Math.round(proj[0] + 0.1 * ppu)}px`);
-	root.style.setProperty('--id-y', `${Math.round(proj[1] - 7)}px`);
+	keepNameClear();
 
 	sizeCanvas();
 	measure();
 	sizePage();
 
-	// the names of the sides and the arrows: beside the stone where you read
+	// the names of the sides: beside the stone where you read
 	root.style.setProperty('--nav-y', `${ppy}px`);
-	root.style.setProperty('--arrow-y', `${ppy}px`);
-	root.style.setProperty('--arrow-l', `${Math.max(30, frontL - 58)}px`);
-	root.style.setProperty('--arrow-r', `${Math.min(vw - 30, stoneR + 50)}px`);
 	perPx = Q / Math.max(160, ppu * 1.1);
-	makeArrows();
 	for (const s of inscriptions) for (const b of s.blocks) b.tf = '';
 	dirty = true;
+}
+
+/**
+ * The name sits at the top left, over the names of the sides. On a short
+ * window the cap of the stone rises close beside it: there the line under the
+ * name wraps, so that it stays clear of the cap.
+ */
+function keepNameClear() {
+	idEl.style.maxWidth = '';
+	if (phone) return;
+	for (let k = 0; k < 2; k++) {
+		const room = capLeft(idEl.offsetTop + idEl.offsetHeight) - 24 - idEl.offsetLeft;
+		if (idEl.offsetWidth <= room) return;
+		idEl.style.maxWidth = `${Math.max(150, Math.floor(room))}px`;
+	}
+}
+
+/**
+ * The furthest left the cap of the stone comes at the height of the foot of
+ * the name (CSS px down the screen, with the page at the top), whichever way
+ * the stone is turned, and over the first stretch of scrolling, as the name
+ * goes up with the point.
+ */
+function capLeft(foot) {
+	let x = Infinity;
+	for (let s = 0; s <= 96; s += 16) {
+		for (let k = 0; k < 16; k++) {
+			setCamera(camY0 - s * uy, (k * Math.PI) / 8);
+			project(0, P, 0);
+			const y = foot + proj[1] - apexY;
+			if (y < 0) continue;
+			project(APEX[0], APEX[1], APEX[2]);
+			const xa = proj[0];
+			const ya = proj[1];
+			if (y <= ya) continue;
+			const cx = [];
+			const cy = [];
+			for (const c of corners) {
+				project(c[0], c[1], c[2]);
+				cx.push(proj[0]);
+				cy.push(proj[1]);
+			}
+			for (let i = 0; i < 4; i++) {
+				const j = (i + 1) % 4;
+				// the cap's outline runs from the point down to each corner of the
+				// shoulder; below a corner, the stone is at least as wide as the corner
+				x = Math.min(x, cy[i] <= y ? cx[i] : xa + ((y - ya) / (cy[i] - ya)) * (cx[i] - xa));
+				// and along the shoulder from one corner to the next
+				if ((cy[i] - y) * (cy[j] - y) < 0) x = Math.min(x, cx[i] + ((y - cy[i]) / (cy[j] - cy[i])) * (cx[j] - cx[i]));
+			}
+		}
+	}
+	return x;
 }
 
 /**
@@ -554,18 +596,6 @@ function placeName() {
 		idEl.style.transform = `translate3d(0, ${dy}px, 0)`;
 		lastIdY = dy;
 	}
-}
-
-/* ---------------------------------------------------------------- arrows */
-
-/**
- * A curved arrow drawn in a line: part of a ring round the stone's side, from
- * the back to the front, its head pointing in toward the side it brings round.
- * Drawn for the right side; the left one is mirrored in CSS.
- */
-const ARROW = '<svg aria-hidden="true" width="26" height="36" viewBox="0 0 26 36" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4C8.4 3.1 17.9 4.6 21.2 11.4c3.1 6.5.4 14.9-6.3 17.9-3.2 1.4-6.9 1.5-10.4.9"/><path d="M9.6 26.1 4.4 30.2l5.6 3.4"/></svg>';
-function makeArrows() {
-	for (const btn of [nextBtn, prevBtn]) if (!btn.querySelector('svg')) btn.insertAdjacentHTML('beforeend', ARROW);
 }
 
 /* ---------------------------------------------------------------- WebGL */
@@ -1229,14 +1259,30 @@ addEventListener('popstate', () => {
 /* ---------------------------------------------------------------- turning */
 
 let theta = 0; // how far the stone has turned; side i faces you at -i * Q
-let omega = 0;
+let omega = 0; // how fast it is turning, in radians a second
 let target = 0;
 let front = 0; // the side the stone is turning to, or resting on
 let shown = 0; // the side the page is sized for
 const idx = (a) => ((Math.round(-a / Q) % 4) + 4) % 4;
 
+// a flick: how quickly a spin dies away (after a second it keeps about a
+// sixteenth of its speed), the fastest it can be sent spinning, a speed so slow
+// that it counts as standing still, and how near its side (in radians) a
+// spin is when the spring snaps it in
+const FRICTION = 2.8;
+const SPIN_MAX = 10;
+const BARELY = 0.45;
+const SNAP_NEAR = 0.2;
+
+let coasting = false; // let go mid-spin: it turns on by itself, slowing, toward the side it will stop on
+let slowing = FRICTION; // how quickly this spin is dying away
+
+/** The next side in the way it is turning (v above or below zero), or the side it is on. */
+const ahead = (a, v) => (v > 0 ? Math.ceil(a / Q - 1e-6) : Math.floor(a / Q + 1e-6)) * Q;
+
 function stepSpring(dt) {
 	if (dragging) return true;
+	if (coasting) return stepCoast(dt);
 	if (still) {
 		theta = target;
 		omega = 0;
@@ -1257,6 +1303,23 @@ function stepSpring(dt) {
 		omega = 0;
 		return false;
 	}
+	return true;
+}
+
+/**
+ * Spinning on by itself after a flick: it slows as if by friction, passing
+ * side after side, and once it is nearly round to the side it will stop on,
+ * the spring snaps it in.
+ */
+function stepCoast(dt) {
+	if (!still) {
+		const keep = Math.exp(-slowing * dt);
+		theta += (omega * (1 - keep)) / slowing;
+		omega *= keep;
+		const i = idx(theta);
+		if (i !== front) passing(i);
+	}
+	if (still || Math.abs(target - theta) < SNAP_NEAR) snap();
 	return true;
 }
 
@@ -1293,26 +1356,85 @@ function setFront(i, say) {
 		t.setAttribute('aria-selected', String(k === i));
 		t.tabIndex = k === i ? 0 : -1;
 	});
-	const n = (i + 1) % 4;
-	const p = (i + 3) % 4;
-	nextBtn.setAttribute('aria-label', `Turn to ${SECTIONS[n]}`);
-	prevBtn.setAttribute('aria-label', `Turn to ${SECTIONS[p]}`);
-	nextBtn.title = SECTIONS[n];
-	prevBtn.title = SECTIONS[p];
 	if (had) tabs[i].focus({ preventScroll: true });
 	if (say && from !== i) live.textContent = `${SECTIONS[i]}, side ${i + 1} of 4`;
 }
 
+/** The address names the side in front. */
+function markHash(i) {
+	const hash = i === 0 && art ? ART_HASH : `#${SLUGS[i]}`;
+	if (location.hash === hash) return;
+	// a browser may refuse a burst of address changes; the address then waits for the next one
+	try {
+		history.replaceState(history.state, '', hash);
+	} catch {}
+}
+
 /** Once a turn is decided, the page is sized for the new side and the camera goes back up it. */
 function settleOn(i) {
+	markHash(i);
 	if (i === shown) return;
 	shown = i;
 	toTop();
-	const hash = i === 0 && art ? ART_HASH : `#${SLUGS[i]}`;
-	if (location.hash !== hash) history.replaceState(history.state, '', hash);
+}
+
+/** A side going by as the stone spins on: its name is marked and the address follows, but it is said aloud only where the spin ends. */
+function passing(i) {
+	setFront(i, false);
+	markHash(i);
+}
+
+/**
+ * Where a stone let go at speed v comes to rest. A drag that barely moved it
+ * goes back where it was. A flick spins on, slowing as if by friction, to the
+ * first side at or past where friction alone would stop it, never back against
+ * the spin: the friction is eased off a little so that it comes to rest on that
+ * side, and the spring snaps it in at the end. A stone let go standing still,
+ * or too slowly to reach that side even with half the friction, goes to the
+ * side nearest where it would stop (a third of the way round from where the
+ * drag began is enough to bring the next side on). With reduced motion a flick
+ * goes straight to the next side in the way it was flicked.
+ */
+function letGo(v) {
+	const start = Math.round(dragTheta0 / Q) * Q; // the side the drag began from
+	const rest = theta + v / FRICTION; // where friction alone would stop it
+	const far = rest - start;
+	const to = ahead(rest, v);
+	slowing = Math.abs(v) / Math.max(1e-6, Math.abs(to - theta));
+	coasting = false;
+	if (Math.abs(far) < Q * 0.3) target = start;
+	else if (Math.abs(v) >= BARELY && still) target = ahead(theta, v);
+	else if (Math.abs(v) >= BARELY && slowing >= FRICTION / 2) {
+		target = to;
+		coasting = Math.abs(target - theta) > SNAP_NEAR;
+	} else target = Math.abs(far) <= Q ? start + Math.sign(far) * Q : Math.round(rest / Q) * Q;
+	omega = still ? 0 : v;
+	if (coasting) touch();
+	else snap();
+}
+
+/** The spin is decided: the side is said aloud, the page is sized for it, and the spring carries the stone in. */
+function snap() {
+	coasting = false;
+	if (still) {
+		theta = target;
+		omega = 0;
+	}
+	setFront(idx(target), false);
+	sayIfTurned();
+	settleOn(front);
+	touch();
+}
+
+/** A turn by key, name or trackpad while it spins starts from the side the spin was heading for. */
+function endCoast() {
+	if (!coasting) return false;
+	coasting = false;
+	return true;
 }
 
 function turn(steps) {
+	endCoast();
 	target -= steps * Q;
 	if (still) theta = target;
 	setFront(idx(target), true);
@@ -1321,9 +1443,10 @@ function turn(steps) {
 }
 
 function turnTo(i) {
+	const spun = endCoast();
 	let steps = (((i - idx(target)) % 4) + 4) % 4;
 	if (steps === 3) steps = -1;
-	if (steps) turn(steps);
+	if (steps || spun) turn(steps);
 }
 
 /* ---------------------------------------------------------------- frame */
@@ -1408,8 +1531,6 @@ addEventListener('scroll', wake, { passive: true });
 
 /* ---------------------------------------------------------------- input */
 
-nextBtn.addEventListener('click', () => turn(1));
-prevBtn.addEventListener('click', () => turn(-1));
 tabs.forEach((t, i) => t.addEventListener('click', () => turnTo(i)));
 
 // Super Space opens on the stone; its back link and Escape close it
@@ -1504,7 +1625,8 @@ let quietClick = 0;
 world.addEventListener('pointerdown', (e) => {
 	if (e.button !== 0 || dragging) return;
 	// a mouse on the words selects them; anywhere else on the stone it turns it
-	if (e.pointerType === 'mouse' && e.target instanceof Element && e.target.closest('.b')) return;
+	// (while it spins, a tap anywhere on it catches it)
+	if (e.pointerType === 'mouse' && !coasting && e.target instanceof Element && e.target.closest('.b')) return;
 	down = { id: e.pointerId, x: e.clientX, y: e.clientY };
 	lastX = e.clientX;
 	lastT = e.timeStamp;
@@ -1520,6 +1642,7 @@ world.addEventListener('pointermove', (e) => {
 			dragging = true;
 			dragTheta0 = theta;
 			omega = 0;
+			coasting = false;
 			try {
 				world.setPointerCapture(e.pointerId);
 			} catch {}
@@ -1547,24 +1670,21 @@ world.addEventListener('pointermove', (e) => {
 function release(e) {
 	if (!down || e.pointerId !== down.id) return;
 	down = null;
-	if (!dragging) return;
+	if (!dragging) {
+		// a tap while it spins catches it: it stops on the nearest side, and the tap is not a click
+		if (coasting) {
+			quietClick = e.timeStamp + 350;
+			omega = 0;
+			target = Math.round(theta / Q) * Q;
+			snap();
+		}
+		return;
+	}
 	dragging = false;
 	world.classList.remove('grabbing');
 	quietClick = e.timeStamp + 350;
-	// let the flick carry it, then settle on the nearest side
-	const fling = e.timeStamp - lastT > 80 ? 0 : velX * perPx * 1000;
-	omega = still ? 0 : fling;
-	const ahead = theta + fling * 0.24;
-	const start = Math.round(dragTheta0 / Q) * Q;
-	let steps = Math.round((ahead - start) / Q);
-	// a deliberate push a third of the way round is enough to bring the next side on
-	if (!steps && Math.abs(ahead - start) > Q * 0.3) steps = Math.sign(ahead - start);
-	target = start + Math.max(-1, Math.min(1, steps)) * Q;
-	if (still) theta = target;
-	setFront(idx(target), true);
-	sayIfTurned();
-	settleOn(front);
-	touch();
+	// it spins on at the speed it was let go at (a pause before letting go is no flick)
+	letGo(e.timeStamp - lastT > 80 ? 0 : Math.max(-SPIN_MAX, Math.min(SPIN_MAX, velX * perPx * 1000)));
 }
 /** The drag already moved front along as it went, so setFront saw no change: say where it ended. */
 function sayIfTurned() {
