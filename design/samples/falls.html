@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Vincent Haryadi, full-stack web, mobile and AI engineer in Brisbane, product- and design-minded. Projects, writing and resume.">
+<title>Vincent Haryadi</title>
+<style>
+:root {
+	color-scheme: dark;
+	--room: #060708;
+	--ink: #dcd9d1;
+	--muted: #8f8d87;
+	--faint: #67665f;
+	--accent: #a6c3cf;
+	/* the stone; the water's shader assumes exactly this gradient under it */
+	--face-top: #17181b;
+	--face-bot: #0e0f11;
+	--font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+	background: var(--room);
+	color: var(--ink);
+	font: 400 13px/1.6 var(--font);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	text-rendering: optimizeLegibility;
+	overflow: hidden;
+	-webkit-tap-highlight-color: transparent;
+}
+.vh {
+	position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+	overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* without WebGL the room is drawn here instead */
+.room {
+	position: fixed; inset: 0;
+	background:
+		radial-gradient(60% 40% at 50% 0%, #17181a 0%, #0d0e0f 60%, var(--room) 100%);
+}
+
+/* the slab's front face: the stone the words are inlaid in. main.js puts it
+   exactly where the 3D slab's face is; the water is drawn over it */
+.face {
+	position: absolute; left: 0; top: 0; width: 0; height: 0;
+	overflow: hidden; overflow: clip;
+	background: linear-gradient(180deg, var(--face-top), var(--face-bot));
+	display: grid;
+	grid-template-columns: minmax(0, 210px) minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	column-gap: 64px;
+	padding: 60px 60px 54px;
+}
+.face::before {
+	content: ""; position: absolute; inset: 0; pointer-events: none;
+	background-image: var(--grain, none); background-size: 160px 160px;
+	opacity: 0.05;
+}
+.nogl .face { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 30px 80px rgba(0, 0, 0, 0.6); }
+
+/* inlaid: pale letters set flush into the stone, a hair of shade along their top */
+.face h1, .face h3, .face p, .face a, .face .tab, .face .meta {
+	text-shadow: 0 -0.5px 0 rgba(0, 0, 0, 0.55);
+}
+
+.id { grid-column: 1; grid-row: 1; position: relative; }
+.id h1 {
+	margin: 0; font-size: 15px; line-height: 1.35; font-weight: 500;
+	letter-spacing: 0.005em; color: var(--ink);
+}
+.id p { margin: 6px 0 0; color: var(--muted); max-width: 24ch; }
+
+.nav { grid-column: 1; grid-row: 2; align-self: end; position: relative; }
+.tabs { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0; padding: 0; }
+.tab {
+	position: relative; appearance: none; background: none; border: 0; margin: 0;
+	padding: 3px 0; font: inherit; color: var(--faint); cursor: pointer;
+	transition: color 0.4s ease;
+}
+.tab::before {
+	content: ""; position: absolute; left: -15px; top: 50%;
+	width: 5px; height: 5px; margin-top: -2px; border-radius: 50%;
+	background: var(--accent); opacity: 0; transform: scale(0.4);
+	transition: opacity 0.4s ease, transform 0.4s ease;
+}
+.tab:hover { color: var(--muted); }
+.tab[aria-selected="true"] { color: var(--ink); }
+.tab[aria-selected="true"]::before { opacity: 0.9; transform: none; }
+
+.panels {
+	grid-column: 2; grid-row: 1 / span 2; position: relative; min-height: 0;
+	overflow-y: auto; overscroll-behavior: contain;
+	scrollbar-width: thin; scrollbar-color: #34363a transparent;
+	margin: -4px -8px; padding: 4px 8px;
+}
+.panel[hidden] { display: none; }
+.panel:focus-visible { outline: none; }
+/* the new section is revealed by the swell rolling down the face */
+.panel.rev {
+	-webkit-mask-image: linear-gradient(180deg, #000 calc(var(--rev, 0px) - 56px), transparent var(--rev, 0px));
+	mask-image: linear-gradient(180deg, #000 calc(var(--rev, 0px) - 56px), transparent var(--rev, 0px));
+}
+
+.list { list-style: none; margin: 0; padding: 0; }
+.projects { display: grid; gap: 26px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+h3 { margin: 0; font-size: inherit; font-weight: 500; color: var(--ink); }
+.meta { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dim { margin: 2px 0 0; color: var(--muted); }
+.links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 7px 0 0; }
+a { color: var(--accent); text-decoration: none; }
+a .ar { display: inline-block; margin-left: 3px; font-size: 11px; opacity: 0.7; transition: transform 0.3s ease; }
+a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover .ar { transform: translate(1px, -1px); }
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; border-radius: 1px; }
+
+.note { margin: 0 0 22px; color: var(--muted); }
+.jobs { display: grid; gap: 16px; }
+.soon { margin-top: 22px; }
+
+.contact .mail { display: inline-block; font-size: 14px; margin: 2px 0 26px; }
+.socials { display: grid; grid-template-columns: repeat(3, max-content); gap: 8px 36px; }
+
+/* the water: over everything but the corner label; clicks go through it */
+.water {
+	position: fixed; left: 0; top: 0; width: 100%; height: 100%;
+	pointer-events: none; z-index: 2;
+}
+
+.label {
+	position: fixed; left: 16px; bottom: 14px; z-index: 5;
+	font-size: 11px; line-height: 1; color: #4b4b48; text-decoration: none; letter-spacing: 0.02em;
+	transition: color 0.3s ease;
+}
+.label:hover { color: var(--muted); text-decoration: none; }
+
+@media (max-width: 899px) {
+	body { font-size: 14px; line-height: 1.55; }
+	.face {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto auto minmax(0, 1fr);
+		padding: 30px 24px 22px;
+	}
+	.id h1 { font-size: 16px; }
+	.id p { max-width: none; }
+	.nav { grid-column: 1; grid-row: 2; align-self: start; margin: 14px 0 22px; }
+	.tabs { flex-direction: row; gap: 20px; }
+	.tab { padding: 11px 0; }
+	.tab::before { left: 50%; top: auto; bottom: 3px; margin: 0 0 0 -2px; }
+	.panels { grid-column: 1; grid-row: 3; }
+	.projects { gap: 22px; }
+	.meta { font-size: 12.5px; }
+	.socials { grid-template-columns: repeat(2, max-content); gap: 10px 48px; }
+	.contact .mail { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.tab, .tab::before, a .ar { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="room" aria-hidden="true"></div>
+<main class="face" id="face">
+	<header class="id">
+		<h1>Vincent Haryadi</h1>
+		<p>Build full-stack web and mobile apps.</p>
+	</header>
+	<nav class="nav" aria-label="Sections">
+		<div class="tabs" role="tablist" aria-label="Sections" aria-orientation="vertical">
+			<button class="tab" role="tab" id="t-projects" aria-controls="p-projects" aria-selected="true" tabindex="0">Projects</button>
+			<button class="tab" role="tab" id="t-writing" aria-controls="p-writing" aria-selected="false" tabindex="-1">Writing</button>
+			<button class="tab" role="tab" id="t-resume" aria-controls="p-resume" aria-selected="false" tabindex="-1">Resume</button>
+			<button class="tab" role="tab" id="t-contact" aria-controls="p-contact" aria-selected="false" tabindex="-1">Contact</button>
+		</div>
+	</nav>
+	<div class="panels" id="panels">
+		<section class="panel" role="tabpanel" id="p-projects" aria-labelledby="t-projects">
+			<h2 class="vh">Projects</h2>
+			<ul class="list projects">
+				<li>
+					<div class="row"><h3>Super Space</h3><span class="meta">2026</span></div>
+					<p class="dim">Spotlight for Omarchy that gets what you mean.</p>
+					<p class="links"><a href="https://github.com/vincenth19/omarchy-super-space" target="_blank" rel="noopener">View on GitHub<span class="ar" aria-hidden="true">↗</span></a></p>
+				</li>
+				<li>
+					<div class="row"><h3>Basilica</h3></div>
+					<p class="dim">A theme for the Omarchy desktop.</p>
+				</li>
+				<li>
+					<div class="row"><h3>CovidTracker</h3><span class="meta">2021</span></div>
+					<p class="dim">COVID-19 numbers for Indonesia, made readable.</p>
+					<p class="links">
+						<a href="https://covidtracker.pages.dev" target="_blank" rel="noopener">Visit the site<span class="ar" aria-hidden="true">↗</span></a>
+						<a href="https://github.com/vincenth19/covidtracker" target="_blank" rel="noopener">Source<span class="ar" aria-hidden="true">↗</span></a>
+					</p>
+				</li>
+			</ul>
+		</section>
+		<section class="panel" role="tabpanel" id="p-writing" aria-labelledby="t-writing" tabindex="0" hidden>
+			<h2 class="vh">Writing</h2>
+			<p class="dim" style="margin:0">Notes on building, designing and shipping software.</p>
+			<div class="soon">
+				<h3>Coming soon</h3>
+				<p class="dim">The first posts are still being written. This page fills up once they are ready.</p>
+			</div>
+		</section>
+		<section class="panel" role="tabpanel" id="p-resume" aria-labelledby="t-resume" tabindex="0" hidden>
+			<h2 class="vh">Resume</h2>
+			<p class="note">Building for web and mobile since 2020, from design to deploy.</p>
+			<ol class="list jobs">
+				<li><div class="row"><h3>Software Engineer</h3><span class="meta">2024 – now</span></div><p class="dim">Universal Edge AI · Brisbane, AU</p></li>
+				<li><div class="row"><h3>Front-end Developer Lead</h3><span class="meta">2023</span></div><p class="dim">IFG Life · Indonesia</p></li>
+				<li><div class="row"><h3>Project Manager</h3><span class="meta">2022</span></div><p class="dim">Moduit Digital Indonesia</p></li>
+				<li><div class="row"><h3>Software Engineer</h3><span class="meta">2021 – 22</span></div><p class="dim">Aigens Technology · Hong Kong / Indonesia</p></li>
+				<li><div class="row"><h3>Software Engineer</h3><span class="meta">2020 – 21</span></div><p class="dim">Dell Technologies · Malaysia</p></li>
+			</ol>
+		</section>
+		<section class="panel contact" role="tabpanel" id="p-contact" aria-labelledby="t-contact" hidden>
+			<h2 class="vh">Contact</h2>
+			<a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a>
+			<ul class="list socials">
+				<li><a href="https://github.com/vincenth19" target="_blank" rel="noopener">GitHub<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.linkedin.com/in/vincenth19/" target="_blank" rel="noopener">LinkedIn<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://x.com/vincenth19_" target="_blank" rel="noopener">X<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.tiktok.com/@vincent.sprint" target="_blank" rel="noopener">TikTok<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.instagram.com/vincent.sprint/" target="_blank" rel="noopener">Instagram<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.youtube.com/@vincent.sprint" target="_blank" rel="noopener">YouTube<span class="ar" aria-hidden="true">↗</span></a></li>
+			</ul>
+		</section>
+	</div>
+</main>
+<canvas class="water" id="water" aria-hidden="true"></canvas>
+<a class="label" href="./index.html">Sample 2b · Falls</a>
+<script>(()=>{var re=`#version 300 es
+in vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`,le=`#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 uRes;      // canvas size, device px
+uniform vec2 uPR;       // device px per css px
+uniform vec3 uEye;      // the eye: over the screen point (x, y), uEye.z in front of it
+uniform vec4 uSlab;     // the front face: left, top, right, bottom (z = 0)
+uniform float uDepth;   // slab thickness (back face at z = -uDepth)
+uniform float uWallZ;   // the far wall's plane
+uniform vec4 uWall;     // the light on it: height, spread, strength, wash below it
+uniform vec4 uFlow;     // wrapped flow offsets: face roll waves (2), face ripples, top
+uniform vec4 uPool;     // pool breath drift (xy), entry phase, lip phase
+uniform vec4 uSurge;    // a calm swell after choosing a section: front (px), band, lip, entry
+uniform vec4 uRing[4];  // pool rings: x, z, age (s), strength
+uniform vec4 uBevel;    // lip radius, edge radius, highlight scale over the text, -
+uniform sampler2D uText;// inlaid text coverage over the face (r: always there, g: this section)
+
+const vec3 FACE_TOP = vec3(0.0902, 0.0941, 0.1059);  // --face-top  #17181b
+const vec3 FACE_BOT = vec3(0.0549, 0.0588, 0.0667);  // --face-bot  #0e0f11
+const vec3 TEXT_C = vec3(0.86, 0.85, 0.82);
+const vec3 LIGHT = vec3(0.90, 0.94, 1.0);
+
+vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 toSRGB(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
+vec3 tone(vec3 c) { return 1.0 - exp(-c); }
+
+uint ihash(uvec2 q) {
+	q *= uvec2(1597334677u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334677u;
+	return n ^ (n >> 15u);
+}
+// lattice gradients repeat every 256 cells, so flow offsets wrap seamlessly
+vec2 grad(ivec2 i, uint s) {
+	uvec2 q = uvec2(i & 255) + uvec2(s * 263u, s * 71u);
+	uint h = ihash(q);
+	return vec2(float(h & 65535u), float(h >> 16u)) * (2.0 / 65535.0) - 1.0;
+}
+// gradient noise and its derivatives (value, d/dx, d/dy)
+vec3 noised(vec2 p, uint s) {
+	ivec2 i = ivec2(floor(p));
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+	vec2 ga = grad(i, s);
+	vec2 gb = grad(i + ivec2(1, 0), s);
+	vec2 gc = grad(i + ivec2(0, 1), s);
+	vec2 gd = grad(i + ivec2(1, 1), s);
+	float va = dot(ga, f);
+	float vb = dot(gb, f - vec2(1.0, 0.0));
+	float vc = dot(gc, f - vec2(0.0, 1.0));
+	float vd = dot(gd, f - vec2(1.0, 1.0));
+	float k = va - vb - vc + vd;
+	return vec3(
+		va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k,
+		ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * k + vec2(vb, vc) - va)
+	);
+}
+
+float schlick(float c, float f0) {
+	float m = 1.0 - clamp(c, 0.0, 1.0);
+	float m2 = m * m;
+	return f0 + (1.0 - f0) * m2 * m2 * m;
+}
+
+vec3 faceBase(float v) {
+	return mix(FACE_TOP, FACE_BOT, clamp(v / (uSlab.w - uSlab.y), 0.0, 1.0));
+}
+
+/* ---------- the environment ---------- */
+
+// the far wall: a long light runs across it high up, out of sight, and washes
+// down it; the wall shows only the faint end of that wash, while the slab's top
+// and the pool, which look up at it, catch the light itself
+vec3 wallAt(vec2 p) {
+	float cx = 0.5 * (uSlab.x + uSlab.z);
+	float dx = (p.x - cx) / (uSlab.z - uSlab.x);
+	float dy = (p.y - uWall.x) / uWall.y;
+	float cove = exp(-dy * dy) * (1.0 - smoothstep(0.45, 0.85, abs(dx)));
+	float below = max(p.y - uWall.x, 0.0) / (uSlab.w - uWall.x);
+	float wash = exp(-below * 4.0) * exp(-dx * dx * 1.2);
+	return vec3(0.0016, 0.0018, 0.0022) + LIGHT * (uWall.z * cove + uWall.w * wash);
+}
+
+// the room behind the viewer: softly lit, brighter toward eye level, dark at
+// the floor, with one large soft window up to the left
+vec3 room(vec3 R) {
+	float el = -R.y;
+	float g = smoothstep(-0.75, 0.15, el);
+	vec3 c = LIGHT * (0.015 + 1.3 * g * g * g);
+	vec2 w = vec2((R.x / max(R.z, 0.05) + 0.4) / 0.55, (el - 0.14) / 0.12);
+	float win = (1.0 - smoothstep(0.6, 1.0, abs(w.x))) * (1.0 - smoothstep(0.5, 1.0, abs(w.y)));
+	return c + LIGHT * 2.6 * win;
+}
+
+// a long soft light over the slab, a little in front of it
+vec3 overhead(vec3 R) {
+	float a = atan(-R.y, R.z);
+	float k = 1.0 - smoothstep(0.05, 0.2, abs(a - 1.25));
+	float side = 1.0 - smoothstep(0.5, 0.85, abs(R.x));
+	return LIGHT * 36.0 * k * side;
+}
+
+vec3 env(vec3 P, vec3 R) {
+	vec3 c;
+	if (R.z < -1e-4) {
+		float t = (uWallZ - P.z) / R.z;
+		vec3 W = P + R * t;
+		c = W.y < uSlab.w ? wallAt(W.xy) : vec3(0.0016);
+	} else {
+		c = room(R);
+	}
+	return c + overhead(R);
+}
+
+/* ---------- the sheet on the face ---------- */
+
+// slope of the film's slow roll waves (dh/dx, dh/dy): wide, soft crests
+// sliding down; two layers at different speeds, so the pattern evolves
+vec2 rollSlope(vec2 q) {
+	vec3 a = noised(vec2(q.x / 210.0, q.y / 36.0 - uFlow.x), 1u);
+	vec3 b = noised(vec2(q.x / 140.0 + 17.0, q.y / 52.0 - uFlow.y), 2u);
+	return vec2(a.y / 210.0, a.z / 36.0) * 1.8 + vec2(b.y / 140.0, b.z / 52.0) * 2.0;
+}
+
+// the film at q: slope (xy), caustic light on the stone under it (z), and how
+// developed the waves are (w): glassy just under the lip, rippled lower down
+vec4 film(vec2 q, float H, float detail) {
+	float dev = 0.2 + 0.8 * smoothstep(0.0, 0.65 * H, q.y);
+	vec2 g = rollSlope(q);
+	float caus = 0.0;
+	if (detail > 0.0) {
+		// light from above passes the film and is gathered where the surface
+		// curves: 1 / |1 + d h''| along the fall
+		vec2 g2 = rollSlope(q + vec2(0.0, 5.0));
+		float hvv = (g2.y - g.y) / 5.0 * dev;
+		float e = 1.0 / max(abs(1.0 + 75.0 * hvv), 0.22);
+		caus = clamp(e - 1.0, 0.0, 3.5);
+		vec3 c = noised(vec2(q.x / 52.0, q.y / 16.0 - uFlow.z), 3u);
+		g += vec2(c.y / 52.0, c.z / 16.0) * 0.22;
+	}
+	g *= dev;
+	// the swell after choosing a section: one smooth band rolls down the face
+	float s = (q.y - uSurge.x) / 46.0;
+	float sw = uSurge.y * exp(-s * s);
+	g.y += sw * -2.0 * s / 46.0 * 7.0;
+	return vec4(g, caus, dev);
+}
+
+// the face as the pool sees it: wet stone, its inlaid words, the sheet's sheen
+vec3 faceSeen(vec3 H, vec3 R) {
+	vec2 size = uSlab.zw - uSlab.xy;
+	vec2 q = H.xy - uSlab.xy;
+	vec3 base = toLin(faceBase(q.y));
+	vec2 tm = textureLod(uText, q / size, 2.2).rg;
+	float shown = tm.r + tm.g * smoothstep(uSurge.x + 30.0, uSurge.x - 30.0, q.y);
+	base = mix(base, toLin(TEXT_C), clamp(shown, 0.0, 1.0) * 0.12);
+	vec4 f = film(q, size.y, 0.0);
+	vec3 n = normalize(vec3(-f.xy, 1.0));
+	vec3 R2 = reflect(R, n);
+	float F = schlick(dot(n, -R), 0.02);
+	return base + F * env(H, R2);
+}
+
+// the top as the pool sees it: water over stone, catching the wall's wash
+vec3 topSeen(vec3 H, vec3 R) {
+	vec3 n = vec3(0.0, -1.0, 0.0);
+	vec3 R2 = reflect(R, n);
+	float F = schlick(dot(n, -R), 0.02);
+	return toLin(vec3(0.07)) * 0.6 + F * env(H, R2);
+}
+
+vec3 sideSeen(vec3 H, vec3 R) {
+	return toLin(vec3(0.055, 0.058, 0.064)) + 0.03 * env(H, reflect(R, vec3(sign(R.x) * -1.0, 0.0, 0.0)));
+}
+
+// what a reflected ray from the pool sees: the slab, or the room around it
+vec3 traceSlab(vec3 P, vec3 R) {
+	vec3 bmin = vec3(uSlab.x, uSlab.y, -uDepth);
+	vec3 bmax = vec3(uSlab.z, uSlab.w + 1.0, 0.0);
+	vec3 Rs = R + vec3(1e-6);
+	vec3 inv = 1.0 / Rs;
+	vec3 t0 = (bmin - P) * inv;
+	vec3 t1 = (bmax - P) * inv;
+	vec3 tn3 = min(t0, t1);
+	vec3 tf3 = max(t0, t1);
+	float tn = max(max(tn3.x, tn3.y), tn3.z);
+	float tf = min(min(tf3.x, tf3.y), tf3.z);
+	if (tn > 0.0 && tn < tf) {
+		vec3 H = P + R * tn;
+		if (tn == tn3.z) return faceSeen(H, R);
+		if (tn == tn3.x) return sideSeen(H, R);
+		return topSeen(H, R);
+	}
+	return env(P, R);
+}
+
+/* ---------- the pool ---------- */
+
+// slope of the pool's surface (dh/dx, dh/dz)
+vec2 poolSlope(vec2 xz) {
+	vec2 g = vec2(0.0);
+	// the pool breathes: very low, very slow swells
+	vec3 a = noised(vec2(xz.x / 320.0 + uPool.x, xz.y / 140.0 + uPool.y), 6u);
+	g += vec2(a.y / 320.0, a.z / 140.0) * 1.1;
+	// the sheet entering along the foot of the slab sends out low, even ripples
+	vec2 c = vec2(0.5 * (uSlab.x + uSlab.z), -0.5 * uDepth);
+	vec2 hs = vec2(0.5 * (uSlab.z - uSlab.x), 0.5 * uDepth);
+	vec2 p = xz - c;
+	vec2 dd = abs(p) - hs;
+	float d = max(length(max(dd, 0.0)), 0.0);
+	vec2 dg = dd.x > dd.y ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
+	if (dd.x > 0.0 && dd.y > 0.0) dg = normalize(dd) * sign(p);
+	float ent = exp(-d / 34.0) * (0.55 + 1.4 * uSurge.w);
+	g += dg * ent * 0.06 * cos(d / 7.0 - uPool.z);
+	// slow low rings where the sheet meets the water
+	for (int i = 0; i < 4; i++) {
+		vec4 r = uRing[i];
+		if (r.w <= 0.0) continue;
+		vec2 dv = xz - r.xy;
+		float rr = length(dv) + 0.001;
+		float s = rr - r.z * 34.0;
+		float e = exp(-s * s / 520.0) * exp(-r.z * 0.32) * r.w * smoothstep(0.0, 0.5, r.z);
+		g += dv / rr * e * 0.075 * cos(s / 5.0);
+	}
+	return g;
+}
+
+vec3 poolShade(vec3 P, vec3 I) {
+	vec2 g = poolSlope(P.xz);
+	vec3 n = normalize(vec3(-g.x, -1.0, -g.y));
+	vec3 R = reflect(I, n);
+	R.y = min(R.y, -0.002);
+	vec3 rc = traceSlab(P, R);
+	// polished black water: a strong mirror over a dark bottom
+	float F = mix(0.22, 1.0, schlick(dot(n, -I), 0.02));
+	vec3 col = vec3(0.0008, 0.001, 0.0013) + rc * F;
+	// a soft shade in the water right at the foot of the stone
+	vec2 c = vec2(0.5 * (uSlab.x + uSlab.z), -0.5 * uDepth);
+	vec2 dd = abs(P.xz - c) - vec2(0.5 * (uSlab.z - uSlab.x), 0.5 * uDepth);
+	float d = length(max(dd, 0.0));
+	col *= mix(0.55, 1.0, smoothstep(0.0, 26.0, d));
+	return col;
+}
+
+float dither(vec2 p) {
+	uint h = ihash(uvec2(p));
+	return (float(h & 1023u) / 1023.0 - 0.5) / 255.0;
+}
+
+out vec4 o;
+void main() {
+	vec2 sp = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPR;
+	// the face is drawn by its own pass, over the HTML that carries the words
+	if (sp.x > uSlab.x && sp.x < uSlab.z && sp.y > uSlab.y && sp.y < uSlab.w) {
+		o = vec4(0.0);
+		return;
+	}
+	vec3 E = uEye;
+	vec3 I = normalize(vec3(sp - E.xy, -E.z));
+	float tp = I.y > 0.0 ? (uSlab.w - E.y) / I.y : 1e9;
+	float tw = (uWallZ - E.z) / I.z;
+	vec3 col;
+	if (tp < tw) col = poolShade(E + I * tp, I);
+	else col = wallAt((E + I * tw).xy);
+	o = vec4(toSRGB(tone(col)) + dither(gl_FragCoord.xy), 1.0);
+}
+`,ce=`#version 300 es
+in vec3 aPos;
+uniform mat4 uProj;
+out vec3 vPos;
+void main() {
+	vPos = aPos;
+	gl_Position = uProj * vec4(aPos, 1.0);
+}
+`,se=`#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 uRes;      // canvas size, device px
+uniform vec2 uPR;       // device px per css px
+uniform vec3 uEye;      // the eye: over the screen point (x, y), uEye.z in front of it
+uniform vec4 uSlab;     // the front face: left, top, right, bottom (z = 0)
+uniform float uDepth;   // slab thickness (back face at z = -uDepth)
+uniform float uWallZ;   // the far wall's plane
+uniform vec4 uWall;     // the light on it: height, spread, strength, wash below it
+uniform vec4 uFlow;     // wrapped flow offsets: face roll waves (2), face ripples, top
+uniform vec4 uPool;     // pool breath drift (xy), entry phase, lip phase
+uniform vec4 uSurge;    // a calm swell after choosing a section: front (px), band, lip, entry
+uniform vec4 uRing[4];  // pool rings: x, z, age (s), strength
+uniform vec4 uBevel;    // lip radius, edge radius, highlight scale over the text, -
+uniform sampler2D uText;// inlaid text coverage over the face (r: always there, g: this section)
+
+const vec3 FACE_TOP = vec3(0.0902, 0.0941, 0.1059);  // --face-top  #17181b
+const vec3 FACE_BOT = vec3(0.0549, 0.0588, 0.0667);  // --face-bot  #0e0f11
+const vec3 TEXT_C = vec3(0.86, 0.85, 0.82);
+const vec3 LIGHT = vec3(0.90, 0.94, 1.0);
+
+vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 toSRGB(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
+vec3 tone(vec3 c) { return 1.0 - exp(-c); }
+
+uint ihash(uvec2 q) {
+	q *= uvec2(1597334677u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334677u;
+	return n ^ (n >> 15u);
+}
+// lattice gradients repeat every 256 cells, so flow offsets wrap seamlessly
+vec2 grad(ivec2 i, uint s) {
+	uvec2 q = uvec2(i & 255) + uvec2(s * 263u, s * 71u);
+	uint h = ihash(q);
+	return vec2(float(h & 65535u), float(h >> 16u)) * (2.0 / 65535.0) - 1.0;
+}
+// gradient noise and its derivatives (value, d/dx, d/dy)
+vec3 noised(vec2 p, uint s) {
+	ivec2 i = ivec2(floor(p));
+	vec2 f = fract(p);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+	vec2 ga = grad(i, s);
+	vec2 gb = grad(i + ivec2(1, 0), s);
+	vec2 gc = grad(i + ivec2(0, 1), s);
+	vec2 gd = grad(i + ivec2(1, 1), s);
+	float va = dot(ga, f);
+	float vb = dot(gb, f - vec2(1.0, 0.0));
+	float vc = dot(gc, f - vec2(0.0, 1.0));
+	float vd = dot(gd, f - vec2(1.0, 1.0));
+	float k = va - vb - vc + vd;
+	return vec3(
+		va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k,
+		ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * k + vec2(vb, vc) - va)
+	);
+}
+
+float schlick(float c, float f0) {
+	float m = 1.0 - clamp(c, 0.0, 1.0);
+	float m2 = m * m;
+	return f0 + (1.0 - f0) * m2 * m2 * m;
+}
+
+vec3 faceBase(float v) {
+	return mix(FACE_TOP, FACE_BOT, clamp(v / (uSlab.w - uSlab.y), 0.0, 1.0));
+}
+
+/* ---------- the environment ---------- */
+
+// the far wall: a long light runs across it high up, out of sight, and washes
+// down it; the wall shows only the faint end of that wash, while the slab's top
+// and the pool, which look up at it, catch the light itself
+vec3 wallAt(vec2 p) {
+	float cx = 0.5 * (uSlab.x + uSlab.z);
+	float dx = (p.x - cx) / (uSlab.z - uSlab.x);
+	float dy = (p.y - uWall.x) / uWall.y;
+	float cove = exp(-dy * dy) * (1.0 - smoothstep(0.45, 0.85, abs(dx)));
+	float below = max(p.y - uWall.x, 0.0) / (uSlab.w - uWall.x);
+	float wash = exp(-below * 4.0) * exp(-dx * dx * 1.2);
+	return vec3(0.0016, 0.0018, 0.0022) + LIGHT * (uWall.z * cove + uWall.w * wash);
+}
+
+// the room behind the viewer: softly lit, brighter toward eye level, dark at
+// the floor, with one large soft window up to the left
+vec3 room(vec3 R) {
+	float el = -R.y;
+	float g = smoothstep(-0.75, 0.15, el);
+	vec3 c = LIGHT * (0.015 + 1.3 * g * g * g);
+	vec2 w = vec2((R.x / max(R.z, 0.05) + 0.4) / 0.55, (el - 0.14) / 0.12);
+	float win = (1.0 - smoothstep(0.6, 1.0, abs(w.x))) * (1.0 - smoothstep(0.5, 1.0, abs(w.y)));
+	return c + LIGHT * 2.6 * win;
+}
+
+// a long soft light over the slab, a little in front of it
+vec3 overhead(vec3 R) {
+	float a = atan(-R.y, R.z);
+	float k = 1.0 - smoothstep(0.05, 0.2, abs(a - 1.25));
+	float side = 1.0 - smoothstep(0.5, 0.85, abs(R.x));
+	return LIGHT * 36.0 * k * side;
+}
+
+vec3 env(vec3 P, vec3 R) {
+	vec3 c;
+	if (R.z < -1e-4) {
+		float t = (uWallZ - P.z) / R.z;
+		vec3 W = P + R * t;
+		c = W.y < uSlab.w ? wallAt(W.xy) : vec3(0.0016);
+	} else {
+		c = room(R);
+	}
+	return c + overhead(R);
+}
+
+/* ---------- the sheet on the face ---------- */
+
+// slope of the film's slow roll waves (dh/dx, dh/dy): wide, soft crests
+// sliding down; two layers at different speeds, so the pattern evolves
+vec2 rollSlope(vec2 q) {
+	vec3 a = noised(vec2(q.x / 210.0, q.y / 36.0 - uFlow.x), 1u);
+	vec3 b = noised(vec2(q.x / 140.0 + 17.0, q.y / 52.0 - uFlow.y), 2u);
+	return vec2(a.y / 210.0, a.z / 36.0) * 1.8 + vec2(b.y / 140.0, b.z / 52.0) * 2.0;
+}
+
+// the film at q: slope (xy), caustic light on the stone under it (z), and how
+// developed the waves are (w): glassy just under the lip, rippled lower down
+vec4 film(vec2 q, float H, float detail) {
+	float dev = 0.2 + 0.8 * smoothstep(0.0, 0.65 * H, q.y);
+	vec2 g = rollSlope(q);
+	float caus = 0.0;
+	if (detail > 0.0) {
+		// light from above passes the film and is gathered where the surface
+		// curves: 1 / |1 + d h''| along the fall
+		vec2 g2 = rollSlope(q + vec2(0.0, 5.0));
+		float hvv = (g2.y - g.y) / 5.0 * dev;
+		float e = 1.0 / max(abs(1.0 + 75.0 * hvv), 0.22);
+		caus = clamp(e - 1.0, 0.0, 3.5);
+		vec3 c = noised(vec2(q.x / 52.0, q.y / 16.0 - uFlow.z), 3u);
+		g += vec2(c.y / 52.0, c.z / 16.0) * 0.22;
+	}
+	g *= dev;
+	// the swell after choosing a section: one smooth band rolls down the face
+	float s = (q.y - uSurge.x) / 46.0;
+	float sw = uSurge.y * exp(-s * s);
+	g.y += sw * -2.0 * s / 46.0 * 7.0;
+	return vec4(g, caus, dev);
+}
+
+// the face as the pool sees it: wet stone, its inlaid words, the sheet's sheen
+vec3 faceSeen(vec3 H, vec3 R) {
+	vec2 size = uSlab.zw - uSlab.xy;
+	vec2 q = H.xy - uSlab.xy;
+	vec3 base = toLin(faceBase(q.y));
+	vec2 tm = textureLod(uText, q / size, 2.2).rg;
+	float shown = tm.r + tm.g * smoothstep(uSurge.x + 30.0, uSurge.x - 30.0, q.y);
+	base = mix(base, toLin(TEXT_C), clamp(shown, 0.0, 1.0) * 0.12);
+	vec4 f = film(q, size.y, 0.0);
+	vec3 n = normalize(vec3(-f.xy, 1.0));
+	vec3 R2 = reflect(R, n);
+	float F = schlick(dot(n, -R), 0.02);
+	return base + F * env(H, R2);
+}
+
+// the top as the pool sees it: water over stone, catching the wall's wash
+vec3 topSeen(vec3 H, vec3 R) {
+	vec3 n = vec3(0.0, -1.0, 0.0);
+	vec3 R2 = reflect(R, n);
+	float F = schlick(dot(n, -R), 0.02);
+	return toLin(vec3(0.07)) * 0.6 + F * env(H, R2);
+}
+
+vec3 sideSeen(vec3 H, vec3 R) {
+	return toLin(vec3(0.055, 0.058, 0.064)) + 0.03 * env(H, reflect(R, vec3(sign(R.x) * -1.0, 0.0, 0.0)));
+}
+
+// what a reflected ray from the pool sees: the slab, or the room around it
+vec3 traceSlab(vec3 P, vec3 R) {
+	vec3 bmin = vec3(uSlab.x, uSlab.y, -uDepth);
+	vec3 bmax = vec3(uSlab.z, uSlab.w + 1.0, 0.0);
+	vec3 Rs = R + vec3(1e-6);
+	vec3 inv = 1.0 / Rs;
+	vec3 t0 = (bmin - P) * inv;
+	vec3 t1 = (bmax - P) * inv;
+	vec3 tn3 = min(t0, t1);
+	vec3 tf3 = max(t0, t1);
+	float tn = max(max(tn3.x, tn3.y), tn3.z);
+	float tf = min(min(tf3.x, tf3.y), tf3.z);
+	if (tn > 0.0 && tn < tf) {
+		vec3 H = P + R * tn;
+		if (tn == tn3.z) return faceSeen(H, R);
+		if (tn == tn3.x) return sideSeen(H, R);
+		return topSeen(H, R);
+	}
+	return env(P, R);
+}
+
+/* ---------- the pool ---------- */
+
+// slope of the pool's surface (dh/dx, dh/dz)
+vec2 poolSlope(vec2 xz) {
+	vec2 g = vec2(0.0);
+	// the pool breathes: very low, very slow swells
+	vec3 a = noised(vec2(xz.x / 320.0 + uPool.x, xz.y / 140.0 + uPool.y), 6u);
+	g += vec2(a.y / 320.0, a.z / 140.0) * 1.1;
+	// the sheet entering along the foot of the slab sends out low, even ripples
+	vec2 c = vec2(0.5 * (uSlab.x + uSlab.z), -0.5 * uDepth);
+	vec2 hs = vec2(0.5 * (uSlab.z - uSlab.x), 0.5 * uDepth);
+	vec2 p = xz - c;
+	vec2 dd = abs(p) - hs;
+	float d = max(length(max(dd, 0.0)), 0.0);
+	vec2 dg = dd.x > dd.y ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
+	if (dd.x > 0.0 && dd.y > 0.0) dg = normalize(dd) * sign(p);
+	float ent = exp(-d / 34.0) * (0.55 + 1.4 * uSurge.w);
+	g += dg * ent * 0.06 * cos(d / 7.0 - uPool.z);
+	// slow low rings where the sheet meets the water
+	for (int i = 0; i < 4; i++) {
+		vec4 r = uRing[i];
+		if (r.w <= 0.0) continue;
+		vec2 dv = xz - r.xy;
+		float rr = length(dv) + 0.001;
+		float s = rr - r.z * 34.0;
+		float e = exp(-s * s / 520.0) * exp(-r.z * 0.32) * r.w * smoothstep(0.0, 0.5, r.z);
+		g += dv / rr * e * 0.075 * cos(s / 5.0);
+	}
+	return g;
+}
+
+vec3 poolShade(vec3 P, vec3 I) {
+	vec2 g = poolSlope(P.xz);
+	vec3 n = normalize(vec3(-g.x, -1.0, -g.y));
+	vec3 R = reflect(I, n);
+	R.y = min(R.y, -0.002);
+	vec3 rc = traceSlab(P, R);
+	// polished black water: a strong mirror over a dark bottom
+	float F = mix(0.22, 1.0, schlick(dot(n, -I), 0.02));
+	vec3 col = vec3(0.0008, 0.001, 0.0013) + rc * F;
+	// a soft shade in the water right at the foot of the stone
+	vec2 c = vec2(0.5 * (uSlab.x + uSlab.z), -0.5 * uDepth);
+	vec2 dd = abs(P.xz - c) - vec2(0.5 * (uSlab.z - uSlab.x), 0.5 * uDepth);
+	float d = length(max(dd, 0.0));
+	col *= mix(0.55, 1.0, smoothstep(0.0, 26.0, d));
+	return col;
+}
+
+float dither(vec2 p) {
+	uint h = ihash(uvec2(p));
+	return (float(h & 1023u) / 1023.0 - 0.5) / 255.0;
+}
+
+in vec3 vPos;
+uniform int uPart;
+out vec4 o;
+
+// the top: smooth water welling up and sliding toward the front edge
+vec3 topShade(vec3 P) {
+	vec2 q = vec2(P.x - uSlab.x, P.z);
+	vec3 a = noised(vec2(q.x / 170.0, q.y / 42.0 - uFlow.w), 4u);
+	vec3 b = noised(vec2(q.x / 70.0 + 9.0, q.y / 20.0 - uFlow.w * 1.6), 5u);
+	vec2 g = vec2(a.y / 170.0, a.z / 42.0) * 0.8 + vec2(b.y / 70.0, b.z / 20.0) * 0.12;
+	vec3 n = normalize(vec3(-g.x, -1.0, -g.y));
+	vec3 V = normalize(uEye - P);
+	vec3 R = reflect(-V, n);
+	float F = schlick(dot(n, V), 0.02);
+	vec3 stone = toLin(vec3(0.085, 0.088, 0.097));
+	return stone * (1.0 - F) + F * env(P, R);
+}
+
+// the face: only the water and its light, over the stone and words underneath
+vec4 faceOverlay(vec3 P) {
+	vec2 size = uSlab.zw - uSlab.xy;
+	vec2 q = P.xy - uSlab.xy;
+	vec4 f = film(q, size.y, 1.0);
+
+	// the sheet wraps the rounded lip and the two upright edges
+	float lipN = noised(vec2(q.x / 210.0, uPool.w), 7u).x;
+	float lipR = uBevel.x * (1.0 + 0.22 * lipN + 0.5 * uSurge.z);
+	float sy = clamp(1.0 - q.y / lipR, 0.0, 1.0);
+	float sxl = clamp(1.0 - q.x / uBevel.y, 0.0, 1.0);
+	float sxr = clamp(1.0 - (size.x - q.x) / uBevel.y, 0.0, 1.0);
+	vec2 s = vec2(sxr - sxl, -sy);
+	float nz = sqrt(max(1.0 - dot(s, s), 0.0004));
+	vec3 n = normalize(vec3(s - f.xy * max(nz, 0.25), nz));
+
+	vec3 V = normalize(uEye - P);
+	vec3 R = reflect(-V, n);
+	float F = schlick(dot(n, V), 0.02);
+	vec3 add = F * env(P, R);
+	// light through the moving film, gathered into faint lines on the stone
+	add += LIGHT * f.z * 0.0042 * (1.0 - 0.6 * q.y / size.y);
+	// where the words are, the sheet stays quiet
+	vec2 tm = textureLod(uText, q / size, 2.5).rg;
+	float words = clamp(tm.r + tm.g, 0.0, 1.0);
+	add *= mix(1.0, uBevel.z, words * (1.0 - sy));
+
+	vec3 bs = faceBase(q.y);
+	vec3 target = toSRGB(tone(toLin(bs) + add));
+	vec3 d = max(target - bs, 0.0) + max(dither(gl_FragCoord.xy), 0.0);
+	float al = max(max(d.r / (1.0 - bs.r), d.g / (1.0 - bs.g)), d.b / (1.0 - bs.b));
+	al = clamp(al, 0.0, 1.0);
+	return vec4(min(d + bs * al, vec3(al)), al);
+}
+
+void main() {
+	if (uPart == 0) {
+		o = faceOverlay(vPos);
+	} else {
+		o = vec4(toSRGB(tone(topShade(vPos))) + dither(gl_FragCoord.xy), 1.0);
+	}
+}
+`;function ie(t){let e=t.getContext("webgl2",{alpha:!0,premultipliedAlpha:!0,antialias:!0,depth:!1,stencil:!1,preserveDrawingBuffer:!1,powerPreference:"default"});if(!e)return null;function o(n,r){let l=e.createShader(n);if(e.shaderSource(l,r),e.compileShader(l),!e.getShaderParameter(l,e.COMPILE_STATUS))return console.warn(e.getShaderInfoLog(l)),null;return l}function a(n,r,l){let m=o(e.VERTEX_SHADER,n),g=o(e.FRAGMENT_SHADER,r);if(!m||!g)return null;let w=e.createProgram();if(e.attachShader(w,m),e.attachShader(w,g),e.bindAttribLocation(w,0,"aPos"),e.linkProgram(w),!e.getProgramParameter(w,e.LINK_STATUS))return console.warn(e.getProgramInfoLog(w)),null;let Y={};for(let Z of l)Y[Z]=e.getUniformLocation(w,Z);return{p:w,u:Y}}let s=["uRes","uPR","uEye","uSlab","uDepth","uWallZ","uWall","uFlow","uPool","uSurge","uRing","uBevel","uText"],c=a(re,le,s),v=a(ce,se,[...s,"uProj","uPart"]);if(!c||!v)return null;let p=e.createVertexArray();e.bindVertexArray(p);let x=e.createBuffer();e.bindBuffer(e.ARRAY_BUFFER,x),e.bufferData(e.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),e.STATIC_DRAW),e.enableVertexAttribArray(0),e.vertexAttribPointer(0,2,e.FLOAT,!1,0,0);let T=e.createVertexArray();e.bindVertexArray(T);let S=e.createBuffer(),L=new Float32Array(24);e.bindBuffer(e.ARRAY_BUFFER,S),e.bufferData(e.ARRAY_BUFFER,L,e.DYNAMIC_DRAW),e.enableVertexAttribArray(0),e.vertexAttribPointer(0,3,e.FLOAT,!1,0,0),e.bindVertexArray(null);let D=e.createTexture();e.bindTexture(e.TEXTURE_2D,D),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,1,1,0,e.RGBA,e.UNSIGNED_BYTE,new Uint8Array(4)),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.LINEAR),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE);let f=new Float32Array(16),M=new Float32Array(16),i={vw:1,vh:1,prx:1,pry:1,slab:[0,0,1,1],depth:100,wallZ:-1000,wall:[0,100,1,0.04],bevel:[10,6,0.5,0]};function N(n,r,l){let m=Math.max(1,Math.round(n*l)),g=Math.max(1,Math.round(r*l));if(t.width!==m)t.width=m;if(t.height!==g)t.height=g;i.vw=n,i.vh=r,i.prx=m/n,i.pry=g/r}function X(n){i.slab=[n.L,n.T,n.L+n.W,n.T+n.H],i.depth=n.D,i.wallZ=n.wallZ,i.wall=n.wall,i.bevel=n.bevel;let{L:r,T:l}=n,m=n.L+n.W,g=n.T+n.H,w=n.D;L.set([r,l,0,m,l,0,r,g,0,m,g,0],0),L.set([r,l,-w,m,l,-w,r,l,0,m,l,0],12),e.bindBuffer(e.ARRAY_BUFFER,S),e.bufferSubData(e.ARRAY_BUFFER,0,L)}function V(n){e.bindTexture(e.TEXTURE_2D,D),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!1),e.pixelStorei(e.UNPACK_PREMULTIPLY_ALPHA_WEBGL,!1),e.texImage2D(e.TEXTURE_2D,0,e.RGBA,e.RGBA,e.UNSIGNED_BYTE,n),e.generateMipmap(e.TEXTURE_2D),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.LINEAR_MIPMAP_LINEAR)}function O(n,r,l){let{vw:m,vh:g}=i,w=1,Y=1e5,Z=-2.000020000200002,Be=1.000020000200002;f[0]=2*l/m,f[1]=0,f[2]=0,f[3]=0,f[4]=0,f[5]=-2*l/g,f[6]=0,f[7]=0,f[8]=-(2*n/m-1),f[9]=2*r/g-1,f[10]=-1.000020000200002,f[11]=-1,f[12]=-l,f[13]=l,f[14]=1.000020000200002*l+-2.000020000200002,f[15]=l}function H(n,r){e.uniform2f(n.uRes,t.width,t.height),e.uniform2f(n.uPR,i.prx,i.pry),e.uniform3f(n.uEye,r.ex,r.ey,r.P),e.uniform4f(n.uSlab,i.slab[0],i.slab[1],i.slab[2],i.slab[3]),e.uniform1f(n.uDepth,i.depth),e.uniform1f(n.uWallZ,i.wallZ),e.uniform4f(n.uWall,i.wall[0],i.wall[1],i.wall[2],i.wall[3]),e.uniform4f(n.uFlow,r.flow[0],r.flow[1],r.flow[2],r.flow[3]),e.uniform4f(n.uPool,r.pool[0],r.pool[1],r.pool[2],r.pool[3]),e.uniform4f(n.uSurge,r.surge[0],r.surge[1],r.surge[2],r.surge[3]),e.uniform4fv(n.uRing,M),e.uniform4f(n.uBevel,i.bevel[0],i.bevel[1],i.bevel[2],i.bevel[3]),e.uniform1i(n.uText,0)}function Te(n){for(let r=0;r<4;r++){let l=n.rings[r];M[r*4]=l?l.x:0,M[r*4+1]=l?l.z:0,M[r*4+2]=l?l.age:0,M[r*4+3]=l?l.amp:0}e.viewport(0,0,t.width,t.height),e.disable(e.BLEND),e.disable(e.DEPTH_TEST),e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,D),e.useProgram(c.p),H(c.u,n),e.bindVertexArray(p),e.drawArrays(e.TRIANGLES,0,3),O(n.ex,n.ey,n.P),e.useProgram(v.p),H(v.u,n),e.uniformMatrix4fv(v.u.uProj,!1,f),e.bindVertexArray(T),e.uniform1i(v.u.uPart,1),e.drawArrays(e.TRIANGLE_STRIP,4,4),e.uniform1i(v.u.uPart,0),e.drawArrays(e.TRIANGLE_STRIP,0,4),e.bindVertexArray(null)}return{gl:e,resize:N,setScene:X,setTextMask:V,render:Te}}var C=(t)=>document.getElementById(t),R=C("face"),Se=C("panels"),te=C("water"),Ae=document.querySelector('[role="tablist"]'),Q=matchMedia("(prefers-reduced-motion: reduce)"),B=Q.matches,b=ie(te);if(!b)te.style.display="none",document.documentElement.classList.add("nogl");var Pe=Math.PI*2,P=(t,e,o)=>t<e?e:t>o?o:t,ue=(t,e,o)=>{let a=P((o-t)/(e-t),0,1);return a*a*(3-2*a)},F=Array.from(document.querySelectorAll('[role="tab"]')),U=F.map((t)=>C(t.getAttribute("aria-controls"))),J=0,d={t0:-1,panel:null,top:0,entered:!1};function ee(t,e){if(t=(t+F.length)%F.length,e)F[t].focus();if(t===J)return;F.forEach((a,s)=>{let c=s===t;if(a.setAttribute("aria-selected",c?"true":"false"),a.tabIndex=c?0:-1,U[s].hidden=!c,!c)U[s].classList.remove("rev")}),J=t,Se.scrollTop=0;let o=U[t];if(b&&!B){let a=R.getBoundingClientRect();d.top=o.getBoundingClientRect().top-a.top,d.panel=o,d.t0=be(),d.entered=!1,o.style.setProperty("--rev","-60px"),o.classList.add("rev")}if(ge(),B)G()}F.forEach((t,e)=>{t.addEventListener("click",()=>ee(e)),t.addEventListener("keydown",(o)=>{let a=-1;if(o.key==="ArrowRight"||o.key==="ArrowDown")a=e+1;else if(o.key==="ArrowLeft"||o.key==="ArrowUp")a=e-1;else if(o.key==="Home")a=0;else if(o.key==="End")a=F.length-1;if(a===-1)return;o.preventDefault(),ee(a,!0)})});var he=0,pe=0,me=0;R.addEventListener("touchstart",(t)=>{let e=t.changedTouches[0];he=e.clientX,pe=e.clientY,me=performance.now()},{passive:!0});R.addEventListener("touchend",(t)=>{let e=t.changedTouches[0],o=e.clientX-he,a=e.clientY-pe;if(performance.now()-me<700&&Math.abs(o)>48&&Math.abs(o)>Math.abs(a)*1.5)ee(J+(o<0?1:-1))},{passive:!0});function Le(){let e=document.createElement("canvas");e.width=e.height=160;let o=e.getContext("2d"),a=o.createImageData(160,160);for(let s=0;s<a.data.length;s+=4){let c=Math.random()*255|0;a.data[s]=a.data[s+1]=a.data[s+2]=c,a.data[s+3]=255}return o.putImageData(a,0,0),e.toDataURL()}R.style.setProperty("--grain",`url(${Le()})`);var u={vw:0,vh:0,phone:!1,L:0,T:0,W:0,H:0,D:0,P:1400,ex0:0,ey0:0,EX:0,EY:0,wallZ:-1000};function xe(){let{innerWidth:t,innerHeight:e}=window,o=t<900,a,s,c,v,p,x;if(o){let O=Math.max(14,Math.round(t*0.042));a=t-O*2,c=Math.round(P(e*0.085,36,80));let H=Math.round(P(e*0.13,64,128));s=Math.max(300,e-c-H),x=950,v=250,p=420}else{if(a=Math.round(Math.min(820,t-2*Math.max(110,t*0.12))),s=Math.round(P(e*0.53,360,500)),s>e-190)s=Math.max(300,e-190);c=Math.round(Math.min(e*0.2,e-s-150)),x=1400,v=380,p=1050}let T=Math.round(a*(o?0.17:0.13)),S=Math.round((t-a)/2);if(Object.assign(u,{vw:t,vh:e,phone:o,L:S,T:c,W:a,H:s,D:T,P:x,ex0:t/2,ey0:c-v,EX:o?46:110,EY:o?30:60,wallZ:-(T+p)}),R.style.left=`${S}px`,R.style.top=`${c}px`,R.style.width=`${a}px`,R.style.height=`${s}px`,Ae.setAttribute("aria-orientation",o?"horizontal":"vertical"),!b)return;let L=Math.min(window.devicePixelRatio||1,2);b.resize(t,e,L>1.25?L*0.75:L);let D=S+a/2,f=-T*0.45,M=D-u.ex0,i=c-u.ey0,N=f-x,X=(u.wallZ-f)/N,V=c-i*X;b.setScene({L:S,T:c,W:a,H:s,D:T,wallZ:u.wallZ,wall:[V,Math.max(56,s*0.16),1.5,0.06],bevel:[o?12:18,o?4:5,1,0]}),ge()}var I=document.createElement("canvas"),z=I.getContext("2d"),fe=document.createRange(),ze=0.5;function _e(t){let e=t.match(/[\d.]+/g);if(!e)return 1;return(0.2126*e[0]+0.7152*e[1]+0.0722*e[2])/220}function ge(){if(!b)return;let t=ze,e=Math.max(4,Math.round(u.W*t)),o=Math.max(4,Math.round(u.H*t));if(I.width!==e||I.height!==o)I.width=e,I.height=o;z.globalCompositeOperation="source-over",z.globalAlpha=1,z.fillStyle="#000",z.fillRect(0,0,e,o),z.globalCompositeOperation="lighter";let a=R.getBoundingClientRect(),s=document.createTreeWalker(R,NodeFilter.SHOW_TEXT);for(let c=s.nextNode();c;c=s.nextNode()){if(!c.nodeValue.trim())continue;let v=c.parentElement;if(!v||v.closest(".vh"))continue;let p=v.closest(".panel");if(p?.hidden)continue;z.fillStyle=p?"#00ff00":"#ff0000",z.globalAlpha=P(_e(getComputedStyle(v).color),0.2,1),fe.selectNodeContents(c);for(let x of fe.getClientRects()){let T=(x.left-a.left)*t,S=(x.top-a.top+x.height*0.3)*t;z.fillRect(T,S,x.width*t,x.height*0.42*t)}}b.setTextMask(I)}var y={x:0,y:0,active:!1},A=null;window.addEventListener("pointermove",(t)=>{if(t.pointerType!=="mouse"&&!y.active)return;y.x=t.clientX,y.y=t.clientY,y.active=!0},{passive:!0});document.documentElement.addEventListener("pointerleave",()=>{y.active=!1});window.addEventListener("pointerdown",(t)=>{if(t.pointerType==="mouse")return;y.x=t.clientX,y.y=t.clientY,y.active=!0});var we=(t)=>{if(t.pointerType!=="mouse")y.active=!1};window.addEventListener("pointerup",we);window.addEventListener("pointercancel",we);window.addEventListener("deviceorientation",(t)=>{if(t.beta==null||t.gamma==null)return;if(!A)A={b0:t.beta,g0:t.gamma,b:t.beta,g:t.gamma};A.b=t.beta,A.g=t.gamma},{passive:!0});var E={x:0,y:0};function Me(t,e){let o,a;if(y.active)o=P(y.x/u.vw*2-1,-1,1),a=P(y.y/u.vh*2-1,-1,1);else if(A)o=P((A.g-A.g0)/22,-1,1),a=P((A.b-A.b0)/22,-1,1);else o=Math.sin(t*0.085)*0.4,a=Math.sin(t*0.061+1.2)*0.3;e.x=u.ex0+o*u.EX,e.y=u.ey0+a*u.EY}var h=[];for(let t=0;t<4;t++)h.push({x:0,z:0,born:-100,age:99,amp:0});var q=0;function ve(t,e){let o=h[0];for(let a of h)if(a.born<o.born)o=a;o.x=u.L+u.W*(0.08+Math.random()*0.84),o.z=3+Math.random()*7,o.born=t,o.amp=e}var oe={ex:0,ey:0,P:1400,flow:[0,0,0,0],pool:[0,0,0,0],surge:[1e5,0,0,0],rings:h},j={x:0,y:0},ye=performance.now(),be=()=>(performance.now()-ye)/1000;function _(t,e){return t-Math.floor(t/e)*e}function Re(t){let e=oe;e.ex=E.x,e.ey=E.y,e.P=u.P,e.flow[0]=_(t*44/34,256),e.flow[1]=_(t*57/47,256),e.flow[2]=_(t*66/15,256),e.flow[3]=_(t*15/42,256),e.pool[0]=_(t*0.011,256),e.pool[1]=_(t*0.017,256),e.pool[2]=_(t*2.3,Pe),e.pool[3]=_(t*0.05,256);let o=e.surge;if(d.t0>=0){let a=t-d.t0,s=Math.max(260,u.H/1.45),c=-50+a*s;o[0]=c,o[1]=ue(0,0.3,a)*(1-ue(u.H*0.8,u.H+70,c)),o[2]=a<0.9?Math.sin(Math.PI*a/0.9):0;let v=(u.H+20)/s-50/s,p=a-v;if(o[3]=p>0&&p<1.8?Math.sin(Math.PI*p/1.8):0,!d.entered&&p>0)d.entered=!0,ve(t,1.25);if(d.panel){if(d.panel.style.setProperty("--rev",`${(c-d.top+34).toFixed(1)}px`),c-d.top>d.panel.offsetHeight+80)d.panel.classList.remove("rev"),d.panel=null}if(a>v+2&&!d.panel)d.t0=-1}else o[0]=1e5,o[1]=0,o[2]=0,o[3]=0;if(t>q)ve(t,0.7+Math.random()*0.3),q=t+2.6+Math.random()*2.6;for(let a of h)if(a.age=t-a.born,a.age>16)a.amp=0}var W=0,k=0;function Ee(t){W=requestAnimationFrame(Ee);let e=(t-ye)/1000,o=k?Math.min(0.05,e-k):0.016666666666666666;k=e,Me(e,j);let a=1-Math.exp(-o*1.8);E.x+=(j.x-E.x)*a,E.y+=(j.y-E.y)*a,Re(e),b.render(oe)}function ae(){if(W||B||document.hidden||!b)return;k=0,W=requestAnimationFrame(Ee)}function ne(){cancelAnimationFrame(W),W=0}var K=0;function G(){if(K||!b)return;K=requestAnimationFrame(()=>{K=0;let t=41.3;E.x=u.ex0,E.y=u.ey0,d.t0=-1;for(let e of U)e.classList.remove("rev");h[0].x=u.L+u.W*0.3,h[0].z=6,h[0].born=t-3.4,h[0].amp=0.8,h[1].x=u.L+u.W*0.74,h[1].z=5,h[1].born=t-6.8,h[1].amp=0.9,h[2].amp=0,h[3].amp=0,q=1/0,Re(t),b.render(oe)})}function Fe(){if(xe(),E.x=u.ex0,E.y=u.ey0,B)G();else q=0.8,ae()}var de=0;window.addEventListener("resize",()=>{clearTimeout(de),de=setTimeout(()=>{if(xe(),B)G()},80)});document.addEventListener("visibilitychange",()=>{if(document.hidden)ne();else ae()});Q.addEventListener("change",()=>{if(B=Q.matches,B)ne(),G();else q=be()+1,ae()});te.addEventListener("webglcontextlost",(t)=>{t.preventDefault(),ne()});Fe();})();
+</script>
+</body>
+</html>

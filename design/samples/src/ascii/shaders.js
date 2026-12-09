@@ -56,8 +56,7 @@ uniform float uR;         // bounding sphere radius
 uniform float uBright;    // 0..1: the shading resolving as the part settles
 uniform float uAccent;    // 0..1: lit in the accent (the open drawer)
 uniform float uGamma;
-uniform float uContrast;
-uniform float uEdge;      // how uneven a cell's light must be to count as an edge
+uniform ivec2 uGridOff;   // the cell grid's offset on the page, for the dither
 uniform vec4 uGlyph[NG * 2];
 
 out vec4 outColor;
@@ -72,15 +71,9 @@ float sdBox(vec3 p, vec3 b, float r) {
 	return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
 }
 
-// A drawer: a body, a front panel that stands a little proud of it, and a
-// finger pull cut into the front.
+// A drawer: a plain block, its edges barely eased.
 float drawer(vec3 p) {
-	vec3 s = uSize;
-	float body = sdBox(p - vec3(0.0, -0.012, -0.03), vec3(s.x - 0.045, s.y - 0.03, s.z - 0.03), 0.02);
-	float front = sdBox(p - vec3(0.0, 0.0, s.z - 0.045), vec3(s.x, s.y, 0.045), 0.018);
-	float d = min(body, front);
-	float pull = sdBox(p - vec3(0.0, s.y * 0.12, s.z), vec3(s.x * 0.24, max(0.026, s.y * 0.2), 0.035), 0.012);
-	return max(d, -pull);
+	return sdBox(p, uSize, 0.01);
 }
 
 float sdArc(vec2 p, vec2 sc, float ra) {
@@ -141,8 +134,9 @@ float shadow(vec3 p, vec3 l) {
 	return clamp(res, 0.0, 1.0);
 }
 
-// light at one point of the cell, or -1 where the ray misses
-float shade(vec2 px) {
+// light at one point of the cell, or -1 where the ray misses; and the normal
+float shade(vec2 px, out vec3 n) {
+	n = vec3(0.0);
 	vec2 d = px - uCenter;
 	vec3 rd = normalize(camR * d.x + camU * d.y + camF * uFocal);
 	vec2 bs = sphere(ro, rd);
@@ -157,18 +151,16 @@ float shade(vec2 px) {
 	}
 	if (!hit) return -1.0;
 	vec3 p = ro + rd * t;
-	vec3 n = normalAt(p);
+	n = normalAt(p);
 	float dif = max(dot(n, uL), 0.0);
 	float sh = dif > 0.001 ? shadow(p + n * 0.004, uL) : 0.0;
-	float ao = clamp(0.5 + 6.0 * map(p + n * 0.06), 0.0, 1.0);
+	float ao = clamp(0.35 + 11.0 * map(p + n * 0.06), 0.0, 1.0);
 	vec3 hv = normalize(uL - rd);
-	float spe = pow(max(dot(n, hv), 0.0), 40.0);
-	float fre = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
+	float spe = pow(max(dot(n, hv), 0.0), 60.0);
 	// a weak fill from the right keeps the far faces drawn, only sparser
-	float fill = max(dot(n, normalize(vec3(0.8, 0.25, 0.55))), 0.0);
-	float l = (0.05 + 0.05 * n.y + 0.13 * fill + 0.07 * fre) * ao + sh * (0.95 * dif * ao + 0.55 * spe);
-	l = 1.0 - exp(-1.45 * l);
-	return l * uBright;
+	float fill = max(dot(n, normalize(vec3(0.8, 0.3, 0.5))), 0.0);
+	float l = (0.06 + 0.22 * fill) * ao + sh * (0.72 * dif * ao + 0.16 * spe);
+	return clamp(l, 0.0, 1.0) * uBright;
 }
 
 void main() {
@@ -181,57 +173,66 @@ void main() {
 
 	vec2 base = floor(gl_FragCoord.xy) * uCellPx;
 	float s[6];
-	float m = 0.0;
+	vec3 nn[6];
 	float sum = 0.0;
 	float hits = 0.0;
 	for (int k = 0; k < 6; k++) {
 		int cx = k % 2;
 		int cy = k / 2; // 0 is the top row
-		// a little off the regions' centres, on a rotated pattern
-		vec2 o = vec2((float(cx) + 0.5 + (cy == 1 ? 0.12 : -0.12)) * 0.5,
-		              1.0 - (float(cy) + 0.5 + (cx == 0 ? 0.1 : -0.1)) / 3.0);
-		float l = shade(base + uCellPx * o);
+		vec2 o = vec2((float(cx) + 0.5) * 0.5, 1.0 - (float(cy) + 0.5) / 3.0);
+		float l = shade(base + uCellPx * o, nn[k]);
+		s[k] = l;
 		if (l >= 0.0) {
 			// the far faces never go quite blank: the form keeps its outline
-			l = max(l, 0.1 * uBright);
+			sum += max(l, 0.09 * uBright);
 			hits += 1.0;
-			sum += l;
-		} else {
-			l = 0.0;
 		}
-		s[k] = l;
-		m = max(m, l);
 	}
 	if (hits < 0.5) discard;
+	float tone = sum / hits;
 
-	// an even cell is shaded with a fill by its light; a cell an edge crosses
-	// gets the mark whose ink lies where its light lies, the light first
-	// sharpened within the cell
-	float lo = 1.0;
-	for (int k = 0; k < 6; k++) lo = min(lo, s[k]);
-	bool edge = m - lo > uEdge;
+	// which samples lie on the same face as the first one hit
+	vec3 n0 = vec3(0.0);
+	for (int k = 5; k >= 0; k--) if (s[k] >= 0.0) n0 = nn[k];
+	float g[6];
+	bool fold = false;
+	for (int k = 0; k < 6; k++) {
+		g[k] = s[k] >= 0.0 && dot(nn[k], n0) > 0.82 ? 1.0 : 0.0;
+		if (s[k] >= 0.0 && g[k] < 0.5) fold = true;
+	}
+
 	int best = 0;
 	float bestD = 1e9;
-	if (edge) {
-		for (int k = 0; k < 6; k++) s[k] = pow(pow(s[k] / m, uContrast) * m, uGamma);
-		vec4 a = vec4(s[0], s[1], s[2], s[3]);
-		vec2 b = vec2(s[4], s[5]);
-		for (int g = 0; g < NG; g++) {
-			vec4 da = a - uGlyph[g * 2];
-			vec2 db = b - uGlyph[g * 2 + 1].xy;
+	if (hits > 5.5 && fold && uBright > 0.5) {
+		// two faces meet in the cell: a line along the fold
+		float gx = (g[1] + g[3] + g[5]) - (g[0] + g[2] + g[4]);
+		float gy = (g[0] + g[1]) - (g[4] + g[5]);
+		gy *= 1.5;
+		if (abs(gy) > 1.6 * abs(gx)) best = ${GLYPHS.indexOf('_')};
+		else if (abs(gx) > 1.6 * abs(gy)) best = ${GLYPHS.indexOf('|')};
+		else best = gx * gy > 0.0 ? ${GLYPHS.indexOf('\\')} : ${GLYPHS.indexOf('/')};
+	} else if (hits > 3.5) {
+		// the form fills the cell: a fill by its light (a missed corner counts
+		// dark), dithered on the page's own grid only close to a step, so a face
+		// stays even and a face changing light changes a few characters at a time
+		ivec2 q = ivec2(gl_FragCoord.xy) + uGridOff;
+		int bi = (q.x & 1) + ((q.y & 1) << 1) + (((q.x >> 1) & 1) << 2) + (((q.y >> 1) & 1) << 3);
+		float bayer = float(int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)[bi]) / 16.0;
+		float level = pow(sum / 6.0, uGamma) * float(NF - 1) + 0.5 + (bayer - 0.47) * 0.36;
+		best = int(clamp(floor(level), 1.0, float(NF - 1)));
+	} else {
+		// its outline crosses the cell: the mark shaped like what it covers
+		vec4 ca = vec4(step(0.0, s[0]), step(0.0, s[1]), step(0.0, s[2]), step(0.0, s[3]));
+		vec2 cb = vec2(step(0.0, s[4]), step(0.0, s[5]));
+		for (int g = 1; g < NG; g++) {
+			vec4 gb = uGlyph[g * 2 + 1];
+			if (gb.w < 0.5) continue;
+			vec4 da = ca - uGlyph[g * 2];
+			vec2 db = cb - gb.xy;
 			float dd = dot(da, da) + dot(db, db);
 			if (dd < bestD) { bestD = dd; best = g; }
 		}
-	} else {
-		float mean = 0.0;
-		for (int k = 0; k < 6; k++) mean += s[k];
-		mean = pow(mean / 6.0, uGamma);
-		for (int g = 1; g < NF; g++) {
-			float dd = abs(mean - uGlyph[g * 2 + 1].z);
-			if (dd < bestD) { bestD = dd; best = g; }
-		}
 	}
-	float tone = sum / hits;
 	outColor = vec4(float(best) / 255.0, tone, uAccent, 1.0);
 }`;
 

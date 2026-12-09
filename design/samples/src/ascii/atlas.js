@@ -2,21 +2,23 @@
  * The glyph atlas: every character this sample draws, set once at startup into
  * one row of cells at the exact device-pixel cell size, white on black.
  *
- * Glyphs are not picked by brightness alone. Each cell of the picture is
- * sampled at six points (two across, three down) and each glyph's ink is
- * measured in the same six regions here; the renderer picks the glyph whose
- * ink lies where the light lies. So a lit top edge gets an underscore, a
- * slanted edge a slash, and a flat face an even fill: the forms keep crisp
- * outlines at a few characters across.
+ * Each cell of the picture is sampled at six points (two across, three down)
+ * and each glyph's ink is measured in the same six regions here. A cell the
+ * form fills is shaded with a fill by its light; a cell its outline crosses
+ * gets the outline mark whose ink lies where the form does: an underscore
+ * along a top edge, a slash along a slanted one. So the forms keep crisp
+ * silhouettes at a few characters across, and their faces stay even.
  */
 
 export const MONO =
 	'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace';
 
 // Index 0 is the blank. The fills, quiet marks up to one heavy one, shade the
-// faces; the edge marks only ever draw an outline or a fold.
-export const GLYPHS = [' ', '.', ':', '-', '=', '+', '*', '#', ',', "'", '`', '_', '|', '/', '\\'];
-export const FILLS = 8; // the first eight are the fills
+// faces by their light; the outline marks only ever draw a silhouette.
+export const GLYPHS = [' ', '.', ':', '=', '#', '-', ',', "'", '`', '_', '|', '/', '\\'];
+export const FILLS = 5; // the first five are the fills, in order of ink
+// the marks a silhouette may take: the outline marks, and the dot and the dash
+const OUTLINE = new Set(['.', '-', ',', "'", '`', '_', '|', '/', '\\']);
 
 export const COLS = 2;
 export const ROWS = 3;
@@ -40,7 +42,6 @@ export function makeAtlas(cw, ch) {
 	// ink per glyph per region, regions row-major from the top left
 	const data = ctx.getImageData(0, 0, canvas.width, ch).data;
 	const vec = new Float32Array(n * 8);
-	let max = 0;
 	for (let i = 0; i < n; i++) {
 		for (let ry = 0; ry < ROWS; ry++) {
 			const y0 = Math.round((ry * ch) / ROWS);
@@ -52,21 +53,26 @@ export function makeAtlas(cw, ch) {
 				for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) s += data[(y * canvas.width + x) * 4];
 				const v = s / (Math.max(1, (x1 - x0) * (y1 - y0)) * 255);
 				vec[i * 8 + ry * COLS + rx] = v;
-				if (v > max) max = v;
 			}
 		}
 	}
-	// the densest region of any glyph is full light
-	for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) vec[i * 8 + k] /= max || 1;
-	// each fill's ink over the whole cell, the densest fill as 1: the ramp the
-	// even cells are shaded by
+	// per glyph: where its ink lies, its own densest region as 1 (the outline
+	// marks are matched by shape alone); a fill's ink over the whole cell, the
+	// densest fill as 1 (the ramp the faces are shaded by); and whether it may
+	// draw a silhouette
 	let top = 0;
-	for (let i = 0; i < FILLS; i++) {
-		let m = 0;
-		for (let k = 0; k < 6; k++) m += vec[i * 8 + k];
-		vec[i * 8 + 6] = m;
-		if (m > top) top = m;
+	for (let i = 0; i < n; i++) {
+		let mx = 0;
+		let sum = 0;
+		for (let k = 0; k < 6; k++) {
+			mx = Math.max(mx, vec[i * 8 + k]);
+			sum += vec[i * 8 + k];
+		}
+		for (let k = 0; k < 6; k++) vec[i * 8 + k] /= mx || 1;
+		vec[i * 8 + 6] = sum;
+		if (i < FILLS && sum > top) top = sum;
+		vec[i * 8 + 7] = OUTLINE.has(GLYPHS[i]) ? 1 : 0;
 	}
-	for (let i = 0; i < FILLS; i++) vec[i * 8 + 6] /= top || 1;
+	for (let i = 0; i < n; i++) vec[i * 8 + 6] /= top || 1;
 	return { canvas, vec, count: n };
 }

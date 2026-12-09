@@ -26,13 +26,13 @@ const MARGIN = 0.4; // the canvas reaches this many windows above and below
 const RISE = 0.34; // how far a part rises as it settles, world units
 const SETTLE_TURN = 0.6; // and how far it turns
 const PULL = 0.62; // how far an open drawer comes towards you
-const YAW = -0.46; // the turn every part rests at
-const ELEV = 0.44; // the camera's height, as an angle, for a part mid-screen
+const YAW = -0.24; // the turn every part rests at
+const ELEV = 0.5; // the camera's height, as an angle, for a part mid-screen
 
 // half extents (for the sheet, y is its curl's radius) and how big the shape
 // is on screen at rest, in world units, for fitting it to the slot
 const SHAPES = {
-	drawer: { kind: 0, size: [0.86, 0.25, 0.5], spanW: 2.0, spanH: 0.86 },
+	drawer: { kind: 0, size: [0.86, 0.26, 0.42], spanW: 2.0, spanH: 0.86 },
 	plaque: { kind: 0, size: [0.86, 0.16, 0.42], spanW: 1.95, spanH: 0.7 },
 	sheet: { kind: 1, size: [0.74, 0.2, 0.6], spanW: 1.85, spanH: 0.86 },
 };
@@ -109,7 +109,7 @@ const v = {
 	tx: 0, ty: 0, tz: 0,
 	lx: 0, ly: 0, lz: 0,
 	kind: 0, size: null, r: 1,
-	bright: 1, accent: 0, gamma: 1.25, contrast: 1.7, edge: 0.3,
+	bright: 1, accent: 0, gamma: 1, gx: 0, gy: 0,
 	bx0: 0, by0: 0, bx1: 0, by1: 0,
 };
 
@@ -222,8 +222,8 @@ function resize() {
 	const dpr = Math.min(2, devicePixelRatio || 1);
 	const phone = phoneQ.matches;
 	geo.dpr = dpr;
-	geo.cw = Math.max(3, Math.round((phone ? 5 : 5.5) * dpr));
-	geo.ch = Math.max(6, Math.round((phone ? 9 : 10) * dpr));
+	geo.cw = Math.max(3, Math.round((phone ? 4 : 5) * dpr));
+	geo.ch = Math.max(6, Math.round((phone ? 8 : 9) * dpr));
 	// a phone's toolbar coming and going changes the window's height by a
 	// little: keep the tallest seen, so the canvas is not rebuilt for it
 	const sameWidth = Math.abs(innerWidth - geo.lastW) < 1;
@@ -240,7 +240,7 @@ function resize() {
 	canvas.style.width = `${W / dpr}px`;
 	canvas.style.height = `${H / dpr}px`;
 	// the biggest part that fits every slot, with air above and below
-	geo.pxu = Math.min((it0.w * 0.9) / 2.0, (geo.row * 0.7) / 0.86);
+	geo.pxu = Math.min((it0.w * 0.88) / 1.9, (geo.row * 0.66) / 0.9);
 	place(scrollY, true);
 	wake();
 }
@@ -357,6 +357,10 @@ function draw(sy, vh) {
 	const hCss = geo.H / dpr;
 	const focal = geo.pxu * dpr * D;
 	v.focal = focal;
+	// the cell grid's place on the page, so the dither stays put as the
+	// canvas moves along
+	v.gx = Math.round((geo.left * dpr) / geo.cw);
+	v.gy = -Math.round((geo.top * dpr + geo.H) / geo.ch);
 	renderer.begin();
 	for (const it of items) {
 		const e = smooth(clamp(it.p, 0, 1));
@@ -397,9 +401,9 @@ function draw(sy, vh) {
 		v.r = it.r;
 
 		// the light leans towards the pointer, seen from this part
-		let lx = -0.5;
-		let ly = 0.8;
-		let lz = 0.5;
+		let lx = -0.3;
+		let ly = 1;
+		let lz = 0.36;
 		if (!still) {
 			const px = clamp((ptr.x - (it.x + it.w / 2 - scrollX)) / vh, -0.9, 0.9);
 			const py = clamp((it.y + it.h / 2 - sy - ptr.y) / vh, -0.9, 0.9);

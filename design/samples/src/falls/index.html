@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Vincent Haryadi, full-stack web, mobile and AI engineer in Brisbane, product- and design-minded. Projects, writing and resume.">
+<title>Vincent Haryadi</title>
+<style>
+:root {
+	color-scheme: dark;
+	--room: #060708;
+	--ink: #dcd9d1;
+	--muted: #8f8d87;
+	--faint: #67665f;
+	--accent: #a6c3cf;
+	/* the stone; the water's shader assumes exactly this gradient under it */
+	--face-top: #17181b;
+	--face-bot: #0e0f11;
+	--font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+	background: var(--room);
+	color: var(--ink);
+	font: 400 13px/1.6 var(--font);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	text-rendering: optimizeLegibility;
+	overflow: hidden;
+	-webkit-tap-highlight-color: transparent;
+}
+.vh {
+	position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+	overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* without WebGL the room is drawn here instead */
+.room {
+	position: fixed; inset: 0;
+	background:
+		radial-gradient(60% 40% at 50% 0%, #17181a 0%, #0d0e0f 60%, var(--room) 100%);
+}
+
+/* the slab's front face: the stone the words are inlaid in. main.js puts it
+   exactly where the 3D slab's face is; the water is drawn over it */
+.face {
+	position: absolute; left: 0; top: 0; width: 0; height: 0;
+	overflow: hidden; overflow: clip;
+	background: linear-gradient(180deg, var(--face-top), var(--face-bot));
+	display: grid;
+	grid-template-columns: minmax(0, 210px) minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	column-gap: 64px;
+	padding: 60px 60px 54px;
+}
+.face::before {
+	content: ""; position: absolute; inset: 0; pointer-events: none;
+	background-image: var(--grain, none); background-size: 160px 160px;
+	opacity: 0.05;
+}
+.nogl .face { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 30px 80px rgba(0, 0, 0, 0.6); }
+
+/* inlaid: pale letters set flush into the stone, a hair of shade along their top */
+.face h1, .face h3, .face p, .face a, .face .tab, .face .meta {
+	text-shadow: 0 -0.5px 0 rgba(0, 0, 0, 0.55);
+}
+
+.id { grid-column: 1; grid-row: 1; position: relative; }
+.id h1 {
+	margin: 0; font-size: 15px; line-height: 1.35; font-weight: 500;
+	letter-spacing: 0.005em; color: var(--ink);
+}
+.id p { margin: 6px 0 0; color: var(--muted); max-width: 24ch; }
+
+.nav { grid-column: 1; grid-row: 2; align-self: end; position: relative; }
+.tabs { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 0; padding: 0; }
+.tab {
+	position: relative; appearance: none; background: none; border: 0; margin: 0;
+	padding: 3px 0; font: inherit; color: var(--faint); cursor: pointer;
+	transition: color 0.4s ease;
+}
+.tab::before {
+	content: ""; position: absolute; left: -15px; top: 50%;
+	width: 5px; height: 5px; margin-top: -2px; border-radius: 50%;
+	background: var(--accent); opacity: 0; transform: scale(0.4);
+	transition: opacity 0.4s ease, transform 0.4s ease;
+}
+.tab:hover { color: var(--muted); }
+.tab[aria-selected="true"] { color: var(--ink); }
+.tab[aria-selected="true"]::before { opacity: 0.9; transform: none; }
+
+.panels {
+	grid-column: 2; grid-row: 1 / span 2; position: relative; min-height: 0;
+	overflow-y: auto; overscroll-behavior: contain;
+	scrollbar-width: thin; scrollbar-color: #34363a transparent;
+	margin: -4px -8px; padding: 4px 8px;
+}
+.panel[hidden] { display: none; }
+.panel:focus-visible { outline: none; }
+/* the new section is revealed by the swell rolling down the face */
+.panel.rev {
+	-webkit-mask-image: linear-gradient(180deg, #000 calc(var(--rev, 0px) - 56px), transparent var(--rev, 0px));
+	mask-image: linear-gradient(180deg, #000 calc(var(--rev, 0px) - 56px), transparent var(--rev, 0px));
+}
+
+.list { list-style: none; margin: 0; padding: 0; }
+.projects { display: grid; gap: 26px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+h3 { margin: 0; font-size: inherit; font-weight: 500; color: var(--ink); }
+.meta { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dim { margin: 2px 0 0; color: var(--muted); }
+.links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 7px 0 0; }
+a { color: var(--accent); text-decoration: none; }
+a .ar { display: inline-block; margin-left: 3px; font-size: 11px; opacity: 0.7; transition: transform 0.3s ease; }
+a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover .ar { transform: translate(1px, -1px); }
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; border-radius: 1px; }
+
+.note { margin: 0 0 22px; color: var(--muted); }
+.jobs { display: grid; gap: 16px; }
+.soon { margin-top: 22px; }
+
+.contact .mail { display: inline-block; font-size: 14px; margin: 2px 0 26px; }
+.socials { display: grid; grid-template-columns: repeat(3, max-content); gap: 8px 36px; }
+
+/* the water: over everything but the corner label; clicks go through it */
+.water {
+	position: fixed; left: 0; top: 0; width: 100%; height: 100%;
+	pointer-events: none; z-index: 2;
+}
+
+.label {
+	position: fixed; left: 16px; bottom: 14px; z-index: 5;
+	font-size: 11px; line-height: 1; color: #4b4b48; text-decoration: none; letter-spacing: 0.02em;
+	transition: color 0.3s ease;
+}
+.label:hover { color: var(--muted); text-decoration: none; }
+
+@media (max-width: 899px) {
+	body { font-size: 14px; line-height: 1.55; }
+	.face {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto auto minmax(0, 1fr);
+		padding: 30px 24px 22px;
+	}
+	.id h1 { font-size: 16px; }
+	.id p { max-width: none; }
+	.nav { grid-column: 1; grid-row: 2; align-self: start; margin: 14px 0 22px; }
+	.tabs { flex-direction: row; gap: 20px; }
+	.tab { padding: 11px 0; }
+	.tab::before { left: 50%; top: auto; bottom: 3px; margin: 0 0 0 -2px; }
+	.panels { grid-column: 1; grid-row: 3; }
+	.projects { gap: 22px; }
+	.meta { font-size: 12.5px; }
+	.socials { grid-template-columns: repeat(2, max-content); gap: 10px 48px; }
+	.contact .mail { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.tab, .tab::before, a .ar { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="room" aria-hidden="true"></div>
+<main class="face" id="face">
+	<header class="id">
+		<h1>Vincent Haryadi</h1>
+		<p>Build full-stack web and mobile apps.</p>
+	</header>
+	<nav class="nav" aria-label="Sections">
+		<div class="tabs" role="tablist" aria-label="Sections" aria-orientation="vertical">
+			<button class="tab" role="tab" id="t-projects" aria-controls="p-projects" aria-selected="true" tabindex="0">Projects</button>
+			<button class="tab" role="tab" id="t-writing" aria-controls="p-writing" aria-selected="false" tabindex="-1">Writing</button>
+			<button class="tab" role="tab" id="t-resume" aria-controls="p-resume" aria-selected="false" tabindex="-1">Resume</button>
+			<button class="tab" role="tab" id="t-contact" aria-controls="p-contact" aria-selected="false" tabindex="-1">Contact</button>
+		</div>
+	</nav>
+	<div class="panels" id="panels">
+		<section class="panel" role="tabpanel" id="p-projects" aria-labelledby="t-projects">
+			<h2 class="vh">Projects</h2>
+			<ul class="list projects">
+				<li>
+					<div class="row"><h3>Super Space</h3><span class="meta">2026</span></div>
+					<p class="dim">Spotlight for Omarchy that gets what you mean.</p>
+					<p class="links"><a href="https://github.com/vincenth19/omarchy-super-space" target="_blank" rel="noopener">View on GitHub<span class="ar" aria-hidden="true">↗</span></a></p>
+				</li>
+				<li>
+					<div class="row"><h3>Basilica</h3></div>
+					<p class="dim">A theme for the Omarchy desktop.</p>
+				</li>
+				<li>
+					<div class="row"><h3>CovidTracker</h3><span class="meta">2021</span></div>
+					<p class="dim">COVID-19 numbers for Indonesia, made readable.</p>
+					<p class="links">
+						<a href="https://covidtracker.pages.dev" target="_blank" rel="noopener">Visit the site<span class="ar" aria-hidden="true">↗</span></a>
+						<a href="https://github.com/vincenth19/covidtracker" target="_blank" rel="noopener">Source<span class="ar" aria-hidden="true">↗</span></a>
+					</p>
+				</li>
+			</ul>
+		</section>
+		<section class="panel" role="tabpanel" id="p-writing" aria-labelledby="t-writing" tabindex="0" hidden>
+			<h2 class="vh">Writing</h2>
+			<p class="dim" style="margin:0">Notes on building, designing and shipping software.</p>
+			<div class="soon">
+				<h3>Coming soon</h3>
+				<p class="dim">The first posts are still being written. This page fills up once they are ready.</p>
+			</div>
+		</section>
+		<section class="panel" role="tabpanel" id="p-resume" aria-labelledby="t-resume" tabindex="0" hidden>
+			<h2 class="vh">Resume</h2>
+			<p class="note">Building for web and mobile since 2020, from design to deploy.</p>
+			<ol class="list jobs">
+				<li><div class="row"><h3>Software Engineer</h3><span class="meta">2024 – now</span></div><p class="dim">Universal Edge AI · Brisbane, AU</p></li>
+				<li><div class="row"><h3>Front-end Developer Lead</h3><span class="meta">2023</span></div><p class="dim">IFG Life · Indonesia</p></li>
+				<li><div class="row"><h3>Project Manager</h3><span class="meta">2022</span></div><p class="dim">Moduit Digital Indonesia</p></li>
+				<li><div class="row"><h3>Software Engineer</h3><span class="meta">2021 – 22</span></div><p class="dim">Aigens Technology · Hong Kong / Indonesia</p></li>
+				<li><div class="row"><h3>Software Engineer</h3><span class="meta">2020 – 21</span></div><p class="dim">Dell Technologies · Malaysia</p></li>
+			</ol>
+		</section>
+		<section class="panel contact" role="tabpanel" id="p-contact" aria-labelledby="t-contact" hidden>
+			<h2 class="vh">Contact</h2>
+			<a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a>
+			<ul class="list socials">
+				<li><a href="https://github.com/vincenth19" target="_blank" rel="noopener">GitHub<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.linkedin.com/in/vincenth19/" target="_blank" rel="noopener">LinkedIn<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://x.com/vincenth19_" target="_blank" rel="noopener">X<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.tiktok.com/@vincent.sprint" target="_blank" rel="noopener">TikTok<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.instagram.com/vincent.sprint/" target="_blank" rel="noopener">Instagram<span class="ar" aria-hidden="true">↗</span></a></li>
+				<li><a href="https://www.youtube.com/@vincent.sprint" target="_blank" rel="noopener">YouTube<span class="ar" aria-hidden="true">↗</span></a></li>
+			</ul>
+		</section>
+	</div>
+</main>
+<canvas class="water" id="water" aria-hidden="true"></canvas>
+<a class="label" href="./index.html">Sample 2b · Falls</a>
+<!-- bundle -->
+</body>
+</html>

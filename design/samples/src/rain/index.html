@@ -45,9 +45,9 @@ canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: no
 	position: absolute; left: 0; top: 0; z-index: 1;
 	transform-origin: 0 0; will-change: transform;
 	display: grid;
-	grid-template-columns: 220px minmax(0, 1fr);
+	grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
 	grid-template-rows: auto minmax(0, 1fr);
-	column-gap: 76px;
+	column-gap: clamp(40px, 8%, 76px);
 	padding: 62px 68px 0;
 	text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
