@@ -245,13 +245,18 @@ void main() {
 		// a side: hatched where it is lit, only its grit where it is not,
 		// across in screen px (a side seen edge-on does not moire), along the
 		// stone (it holds still as you scroll)
-		ink = hatch(fc.x, p.y / uCssU, smoothstep(0.15, 0.95, tone + rel * 1.5)) * uInkK.x;
-		// where the words are, the face was dressed smooth before they were cut
+		// where the words are, the face was dressed smooth before they were cut:
+		// across the whole side, from its top to a little past the last line.
+		// Its light is a soft, even wash there with a few specks,
+		// not hatching, so the letters read whichever way the side is turned
 		vec2 cp = vec2((n.z * p.x - n.x * p.z - uCol.x) * uCol.y, (uCol.z - p.y) * uCol.w);
 		vec4 ins = uIns[f];
-		float hgt = ins.x >= 0.0 ? ins.y : 0.0;
-		vec2 dq = max(vec2(-18.0) - cp, cp - vec2(uMaskG.w + 18.0, hgt + 30.0));
-		float panel = 1.0 - smoothstep(0.0, 26.0, max(dq.x, dq.y));
+		float hgt = ins.x >= 0.0 ? ins.y : -1e6;
+		float panel = ins.x >= 0.0 ? 1.0 - smoothstep(0.0, 40.0, cp.y - (hgt + 36.0)) : 0.0;
+		ink = hatch(fc.x, p.y / uCssU, smoothstep(0.15, 0.95, tone + rel * 1.5)) * uInkK.x * (1.0 - panel);
+		float wash = smoothstep(0.12, 0.95, tone) * panel;
+		ink = max(ink, wash * 0.14);
+		ink = max(ink, step(grain, wash * 0.035) * uInkK.y);
 		float grit = smoothstep(0.05, 0.16, rel) * 0.4 * (1.0 - 0.8 * panel);
 		// a band just dressed smooth, after its words were cut away
 		if (uDress.w > 0.0 && f == int(uDress.x + 0.5) && p.y < uDress.y && p.y > uDress.z) grit *= 1.0 - 0.85 * uDress.w;
@@ -291,7 +296,8 @@ void main() {
 					vec3 nw = normalize(n + 1.7 * (g.x * tg - g.y * bt));
 					float lit = smoothstep(0.0, 0.42, dot(nw, uL) - tone * 0.6);
 					float a = clamp(m * 1.25, 0.0, 1.0) * cut;
-					ink = mix(ink, 0.3 + 0.75 * lit, a);
+					// a clean edge round each letter, then the letter
+					ink = mix(ink * (1.0 - near * cut), 0.3 + 0.75 * lit, a);
 				}
 			}
 		}
