@@ -149,7 +149,7 @@ mark { background: none; color: inherit; }
 .scopes { margin-top: 1em; }
 .scopes li { color: var(--ink-2); }
 .scopes mark { color: var(--ink); }
-.pairs { margin-top: 1.3em; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .55em 1.6em; }
+.pairs { margin-top: 1.3em; display: grid; grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr); gap: .55em 1.6em; } /* a long name wraps before a value leaves the column */
 .pairs dt { color: var(--ink-3); padding-top: .1em; }
 .pairs dd { color: var(--ink-2); }
 .pairs code { color: var(--ink); }
@@ -167,7 +167,7 @@ mark { background: none; color: inherit; }
 .lbl .detail { display: block; color: var(--ink-3); margin-top: .15em; }
 .minor { font-size: .74em; letter-spacing: .28em; text-transform: uppercase; color: var(--ink-2); margin-top: 2.6em; }
 .dots li { color: var(--ink-2); padding-left: 1.3em; position: relative; }
-.dots li::before { content: "·"; position: absolute; left: .2em; color: var(--ink-3); }
+.dots .dot { position: absolute; left: .2em; color: var(--ink-3); }
 .dots { margin-top: .8em; }
 .qa { margin-top: 1.6em; max-width: 36em; }
 .qa .q { color: var(--ink); }
@@ -201,9 +201,11 @@ mark { background: none; color: inherit; }
 	transform-style: preserve-3d; transform-origin: 66px 31px;
 	transition: transform .8s cubic-bezier(.3, 1.45, .45, 1);
 }
-.sign:hover .board { transform: rotateZ(-2.5deg); }
 .sign[aria-pressed="false"] .board { transform: rotateY(180deg); }
-.sign[aria-pressed="false"]:hover .board { transform: rotateY(180deg) rotateZ(2.5deg); }
+@media (hover: hover) {
+	.sign:hover .board { transform: rotateZ(-2.5deg); }
+	.sign[aria-pressed="false"]:hover .board { transform: rotateY(180deg) rotateZ(2.5deg); }
+}
 .sign .side { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .sign .side.back { transform: rotateY(180deg); }
 .sign .side svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -233,6 +235,9 @@ mark { background: none; color: inherit; }
 .hint { position: fixed; left: 10px; bottom: 36px; padding: 2px 6px; background: var(--void); z-index: 3; margin: 0; font-size: 11px; color: rgb(167 182 172 / 0.42); letter-spacing: .02em; pointer-events: none; }
 .hint .touch, .hint .short { display: none; }
 @media (hover: none) and (pointer: coarse) { .hint .mouse { display: none; } .hint .touch { display: inline; } }
+.hint.brief .long { display: none; }
+.hint.brief .short { display: inline; }
+.hint.away { visibility: hidden; }
 .sample { position: fixed; left: 16px; bottom: 12px; z-index: 3; font-size: 11px; color: rgb(167 182 172 / 0.42); text-decoration: none; letter-spacing: .02em; }
 .sample:hover { color: var(--ink-2); }
 
@@ -245,17 +250,19 @@ mark { background: none; color: inherit; }
 	.nav {
 		z-index: 4; /* above the sample link, whose box reaches up into the bar */
 		left: 0; right: 0; top: auto; bottom: 0; height: calc(var(--bar) + env(safe-area-inset-bottom));
-		display: flex; justify-content: center; align-items: flex-start; padding-top: 4px;
+		display: flex; justify-content: center; align-items: flex-start; padding: 4px 92px 0 0;
+		pointer-events: none; /* only the tabs take taps: the link under the bar's corner stays live */
 	}
+	.nav [role="tablist"] { pointer-events: auto; }
 	/* the stone and its words end where the bar begins */
 	.world { bottom: calc(var(--bar) + env(safe-area-inset-bottom)); }
 	.nav [role="tablist"] { flex-direction: row; align-items: center; margin-top: 0; }
-	.tab { height: 44px; padding: 0 7px; font-size: 10px; letter-spacing: .15em; }
+	.tab { height: 44px; padding: 0 6px; font-size: 10px; letter-spacing: .15em; }
 	.tab::before { left: 50%; top: auto; bottom: 7px; width: 3px; height: 3px; margin: 0 0 0 -1.5px; }
 	.sample, .hint { bottom: calc(10px + env(safe-area-inset-bottom)); }
-	.hint { left: auto; right: 10px; }
-	.sign { right: 6px; bottom: calc(var(--bar) + env(safe-area-inset-bottom)); transform: scale(.74); transform-origin: 100% 100%; height: 80px; }
-	.sign .post { height: 30px; }
+	.hint { left: auto; right: 100px; padding: 0; }
+	/* the sign stands in the bar, right of the tabs, off the words */
+	.sign { right: 8px; bottom: env(safe-area-inset-bottom); z-index: 5; transform: scale(.62); transform-origin: 100% 100%; }
 	.hint .long { display: none; }
 	.hint .short { display: inline; }
 	.sample { left: 16px; padding: 13px 0; bottom: calc(-3px + env(safe-area-inset-bottom)); }
@@ -403,9 +410,9 @@ mark { background: none; color: inherit; }
 			<div class="b cmd"><code>omarchy plugin add https://github.com/<wbr>vincenth19/<wbr>omarchy-super-space --enable</code><button class="copy-btn" type="button" aria-label="Copy install command">Copy</button><p class="said" aria-live="polite"></p></div>
 			<h4 class="b minor">Requirements</h4>
 			<ul class="b dots">
-				<li>Omarchy 4 (Hyprland and its Quickshell shell)</li>
-				<li>Linux, arm64 or x86_64</li>
-				<li>CPU only, no GPU</li>
+				<li><span class="dot" aria-hidden="true">·</span>Omarchy 4 (Hyprland and its Quickshell shell)</li>
+				<li><span class="dot" aria-hidden="true">·</span>Linux, arm64 or x86_64</li>
+				<li><span class="dot" aria-hidden="true">·</span>CPU only, no GPU</li>
 			</ul>
 			<p class="b fine">Tested on a Raspberry Pi 5 (8 GB) and the Try Omarchy VM on an Apple Silicon Mac. The x86_64 build is built by CI but has not been run on x86 hardware.</p>
 			<h4 class="b minor">Download</h4>
@@ -525,7 +532,7 @@ mark { background: none; color: inherit; }
 <div class="spacer" id="spacer" aria-hidden="true"></div>
 
 <p class="sr-only" id="how">Each side of the stone is one section; scroll to read down it. The left and right arrow keys turn the stone to the next side.</p>
-<p class="hint" aria-hidden="true"><span class="mouse"><span class="long">Scroll to read · drag</span><span class="short">Drag</span> sideways to turn</span><span class="touch">Swipe sideways to turn</span></p>
+<p class="hint" aria-hidden="true"><span class="mouse"><span class="long">Scroll to read · drag sideways to turn</span><span class="short">Drag to turn</span></span><span class="touch"><span class="long">Swipe sideways to turn</span><span class="short">Swipe to turn</span></span></p>
 <button class="sign" id="sign" type="button" aria-pressed="true">
 	<span class="sr-only">Letters cut into the stone</span>
 	<svg class="post" viewBox="0 0 14 44" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><path d="M1.4 0c.4 14-.5 30 .2 44M12.6 0c-.3 15 .6 29-.1 44" vector-effect="non-scaling-stroke"/><path d="M6.4 4c.5 8-.4 13 .2 21M9.2 18c-.2 7 .3 12 0 18" stroke-width=".7" opacity=".5" vector-effect="non-scaling-stroke"/><path d="M1.4 0h11.2" fill="#070908" stroke="none"/></svg>

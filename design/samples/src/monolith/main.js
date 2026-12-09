@@ -171,6 +171,7 @@ let vh = 1;
 let bar = 0;
 let apexY = 62; // where the point of the stone is on screen one, CSS px
 let frontL = 0; // the face's left edge on screen
+let layoutH = 0; // the height the last full layout was for (a phone's address bar comes and goes under it)
 
 const eye = new Float64Array(3);
 const fwd = new Float64Array(3);
@@ -272,6 +273,8 @@ function watchDpr() {
 }
 function onDpr() {
 	sizeCanvas();
+	// the letters are drawn at the screen's resolution too
+	if (inscriptions[0].runs) drawMasks();
 	touch();
 }
 
@@ -329,6 +332,8 @@ function layout(masksNow) {
 	}
 	camY0 = (lo + hi) / 2;
 	keepNameClear();
+	keepHintClear();
+	layoutH = vh;
 
 	sizeCanvas();
 	measure();
@@ -356,6 +361,28 @@ function keepNameClear() {
 		if (idEl.offsetWidth <= room) return;
 		idEl.style.maxWidth = `${Math.max(150, Math.floor(room))}px`;
 	}
+}
+
+/**
+ * The hint at the foot of the screen, left of the stone: shortened where the
+ * stone comes close, and not shown where even that would lie on it.
+ */
+const hintEl = $('.hint');
+function keepHintClear() {
+	hintEl.classList.remove('brief', 'away');
+	if (phone) return;
+	// the side in front's left edge, a straight line down the screen whatever the scroll
+	setCamera(camY0, 0);
+	project(-W, 0, W);
+	const x0 = proj[0];
+	const y0 = proj[1];
+	project(-W, -1, W);
+	const y = vh - parseFloat(getComputedStyle(hintEl).bottom);
+	const edge = x0 + ((y - y0) / (proj[1] - y0)) * (proj[0] - x0) - 16;
+	const right = () => hintEl.offsetLeft + hintEl.offsetWidth;
+	if (right() <= edge) return;
+	hintEl.classList.add('brief');
+	if (right() > edge) hintEl.classList.add('away');
 }
 
 /**
@@ -1002,7 +1029,7 @@ function setLetterUniforms() {
 	}
 	gl.uniform4fv(U.uIns, insU);
 	gl.uniform4f(U.uCol, U0, ppu, CONTENT_TOP, 1 / uy);
-	gl.uniform4f(U.uMaskG, maskS, maskStride, MASK_PAD, col);
+	gl.uniform4f(U.uMaskG, maskS, maskStride, MASK_PAD, maskW / maskS - 3);
 	const w = cutWin;
 	const crTop = tr ? tr.ytop : 0;
 	gl.uniform4f(U.uWin, w.side, Math.max(-1e6, Math.min(1e6, w.top)), Math.max(-1e6, Math.min(1e6, w.bottom)), crTop);
@@ -1415,10 +1442,8 @@ function beginCutting(t) {
 		}
 		if (!entry.rows.length) continue;
 		at += BLOCK_GAP;
-		if (!tr.carved) {
-			b.el.style.clipPath = 'inset(0 100% 100% 0)';
-			b.clip = 'x';
-		}
+		b.el.style.clipPath = 'inset(0 100% 100% 0)';
+		b.clip = 'x';
 		tr.blocks.push(entry);
 	}
 	// the bands the stone's letters are cut in, top down: each line to the start of the next
@@ -1494,9 +1519,8 @@ function stepChisel(t) {
 	if (tr.carved && tr.swapped) {
 		cutWin.side = side;
 		cutWin.yAll = tr.yAll;
-		cutWin.rows.length = 0;
+		spanRows(tr.bands, k, true, (row, p) => row.x0 + (row.x1 - row.x0) * ease(p));
 	}
-	let firstPending = null;
 	for (const entry of tr.blocks) {
 		if (entry.done) continue;
 		const b = entry.b;
@@ -1524,16 +1548,12 @@ function stepChisel(t) {
 			if (p > 0) {
 				const x = r[2] + (r[3] - r[2]) * ease(p);
 				pts += `,${x.toFixed(1)}px ${r[0].toFixed(1)}px,${x.toFixed(1)}px ${r[1].toFixed(1)}px`;
-				if (cutWin.side >= 0 && cutWin.rows.length < 16) cutWin.rows.push([row.y0, row.y1, b.bx + x]);
 				cutEdge(side, b, r, x, 1);
 				while (row.spat < row.chips.length && p >= row.chips[row.spat]) {
 					flick(side, b.bx + x, b.by + r[0] + Math.random() * (r[1] - r[0]), false);
 					row.spat++;
 				}
-			} else {
-				if (!firstPending) firstPending = row;
-				pts += `,0px ${r[0].toFixed(1)}px,0px ${r[1].toFixed(1)}px`;
-			}
+			} else pts += `,0px ${r[0].toFixed(1)}px,0px ${r[1].toFixed(1)}px`;
 		}
 		if (all) {
 			entry.done = true;
@@ -1546,7 +1566,6 @@ function stepChisel(t) {
 			}
 			continue;
 		}
-		if (tr.carved) continue;
 		const top = entry.rows[firstOpen].r[0];
 		const clip = `polygon(0px 0px,100% 0px,100% ${top.toFixed(1)}px${pts},0px ${entry.rows[entry.rows.length - 1].r[1].toFixed(1)}px)`;
 		if (clip !== b.clip) {
@@ -1554,7 +1573,6 @@ function stepChisel(t) {
 			b.clip = clip;
 		}
 	}
-	if (cutWin.side >= 0) windowFrom(cutWin, firstPending, true);
 	if (k >= tr.end && tr.swapped) {
 		finishChisel();
 		return false;
@@ -1589,6 +1607,7 @@ function finishChisel() {
 	hCount = 0;
 	cutWin.side = -1;
 	tr = null;
+	applyCut();
 	sizePage();
 	dirty = true;
 }
@@ -1632,11 +1651,13 @@ function swapPlain(from, to, side) {
 	}, 300);
 }
 
-let pushedArt = false; // this visit made the page's history entry
 function openPage(d, push) {
 	if (open === d) return;
 	// a spinning stone is caught on the side it was heading for first
 	if (coasting) snap();
+	// what is still being cut is finished first, so it is what goes back
+	if (tr) finishChisel();
+	if (flip) endFlip();
 	// one page open at a time: another one goes back to its list unseen
 	if (open) {
 		const was = open;
@@ -1644,10 +1665,8 @@ function openPage(d, push) {
 		swapPlain(was.ins, was.listIns, was.side);
 	}
 	open = d;
-	if (push) {
-		history.pushState({ art: 1 }, '', d.hash);
-		pushedArt = true;
-	}
+	// the entry remembers that this visit made it, through a reload and Back and Forward
+	if (push) history.pushState({ art: 1, pushed: 1 }, '', d.hash);
 	if (front !== d.side) turnTo(d.side);
 	rechisel(d.listIns, d.ins, d.side);
 	live.textContent = d.ins.el.querySelector('.headline').textContent;
@@ -1658,16 +1677,15 @@ function closePage(replace) {
 	if (coasting) snap();
 	const d = open;
 	open = null;
-	pushedArt = false;
 	if (replace) history.replaceState({ side: d.side }, '', `#${SLUGS[d.side]}`);
 	rechisel(d.ins, d.listIns, d.side);
-	live.textContent = SECTIONS[d.side];
+	if (d.side === front) live.textContent = SECTIONS[d.side];
 }
 
 /** Back from a page: through history when opening it made an entry, so the browser's Back agrees. */
 function backToList() {
 	// arriving on a link to the page, Back would leave the site: change the page in place
-	if (pushedArt && history.state && history.state.art) history.back();
+	if (history.state && history.state.pushed) history.back();
 	else closePage(true);
 }
 
@@ -1675,6 +1693,8 @@ addEventListener('popstate', () => {
 	const want = pageFor(location.hash);
 	if (want && want !== open) openPage(want, false);
 	else if (!want && open) closePage(false);
+	// the address names the side in front
+	if (!dragging) turnTo(want ? want.side : Math.max(0, SLUGS.indexOf(location.hash.slice(1))));
 });
 
 /* ---------------------------------------------------------------- carved or plain */
@@ -1702,7 +1722,31 @@ const FLIP_GAP = 0.024;
 /** The type is hidden where the stone's letters are drawn, and only there. */
 function applyCut() {
 	const ok = masksReady && !!gl && !gl.isContextLost() && !root.classList.contains('no-gl');
-	for (let i = 0; i < 4; i++) faces[i].classList.toggle('cut', ok && cutNow[i] === 1 && !(flip && flip.side === i));
+	for (let i = 0; i < 4; i++) faces[i].classList.toggle('cut', ok && cutNow[i] === 1 && !(flip && flip.side === i) && !(tr && tr.side === i && !tr.carved));
+}
+
+/**
+ * The lines being worked, in the order they are worked: every one from the
+ * first not yet done to the last begun, each with its own front (a short line
+ * can be done before a longer one begun ahead of it). Then the window from them.
+ */
+function spanRows(order, k, down, frontAt) {
+	cutWin.rows.length = 0;
+	let i0 = -1;
+	let i1 = -1;
+	for (let q = 0; q < order.length; q++) {
+		const p = (k - order[q].at) / order[q].dur;
+		if (i0 < 0 && p < 1) i0 = q;
+		if (p > 0) i1 = q;
+	}
+	for (let q = Math.max(0, i0); i0 >= 0 && q <= i1 && cutWin.rows.length < 16; q++) {
+		const d = order[q];
+		const p = (k - d.at) / d.dur;
+		// done: cut through when cutting, gone when filling; not begun: as it was
+		const f = p >= 1 ? (down ? 1e6 : -1) : p <= 0 ? (down ? -1 : 1e6) : frontAt(d, p);
+		cutWin.rows.push([d.y0, d.y1, f]);
+	}
+	windowFrom(cutWin, i0 >= 0 ? order[i0] : null, down);
 }
 
 /** The window from the lines being worked (rows in it are [top, bottom, front]); with none, the split where the next begins. */
@@ -1794,8 +1838,6 @@ function stepFlip(t) {
 	const k = t - flip.t0;
 	const { on, side } = flip;
 	hCount = 0;
-	cutWin.rows.length = 0;
-	let next = null;
 	for (const d of flip.order) {
 		if (!on)
 			for (const c of d.chips)
@@ -1809,13 +1851,9 @@ function stepFlip(t) {
 			if (after < 0.08) cutEdge(side, d.b, d.r, (on ? d.x1 : d.x0) - d.b.bx, 1 - after / 0.08);
 			continue;
 		}
-		if (p <= 0) {
-			if (!next) next = d;
-			continue;
-		}
+		if (p <= 0) continue;
 		const e = ease(p);
 		d.front = on ? d.x0 + (d.x1 - d.x0) * e : d.x1 - (d.x1 - d.x0) * e;
-		if (cutWin.rows.length < 16) cutWin.rows.push([d.y0, d.y1, d.front]);
 		cutEdge(side, d.b, d.r, d.front - d.b.bx, 1);
 		if (on)
 			while (d.spat < d.chips.length && p >= d.chips[d.spat]) {
@@ -1823,7 +1861,7 @@ function stepFlip(t) {
 				d.spat++;
 			}
 	}
-	windowFrom(cutWin, next, on);
+	spanRows(flip.order, k, on, (d) => d.front);
 	// the type shows only where the letters are not cut
 	for (const b of flip.s.blocks) if (!b.parked) clipToUncut(b);
 	if (k >= flip.end) {
@@ -2189,11 +2227,17 @@ for (const btn of document.querySelectorAll('.copy-btn')) {
 				ok = false;
 			}
 		}
+		const had = said.textContent;
 		if (ok) {
 			btn.textContent = 'Copied';
 			said.textContent = '';
 			setTimeout(() => (btn.textContent = 'Copy'), 1600);
 		} else said.textContent = 'Could not copy. The command is selected, copy it from there.';
+		// the message moves what is under it: lay the words on the stone again
+		if (said.textContent !== had) {
+			layout(true);
+			touch();
+		}
 	});
 }
 
@@ -2358,12 +2402,11 @@ addEventListener(
 );
 
 let lastW = 0;
-let lastH = 0;
 addEventListener('resize', () => {
 	const w = innerWidth;
 	const h = innerHeight;
 	// a phone's address bar coming and going: only the canvas needs to grow
-	if (w === lastW && Math.abs(h - lastH) < 140 && narrow.matches === phone) {
+	if (phone && narrow.matches && w === lastW && Math.abs(h - layoutH) < 140) {
 		const keep = lastS;
 		vh = h;
 		sizeCanvas();
@@ -2371,7 +2414,6 @@ addEventListener('resize', () => {
 		if (keep > window.scrollY) window.scrollTo(0, Math.min(keep, sMax));
 	} else layout();
 	lastW = w;
-	lastH = h;
 	touch();
 });
 
@@ -2394,7 +2436,6 @@ addEventListener('resize', () => {
 	if (at > 0) target = theta = -at * Q;
 	front = shown = idx(target);
 	lastW = innerWidth;
-	lastH = innerHeight;
 	layout(true);
 	setFront(front, false);
 	// the embedded face may arrive after the first layout: measure again then

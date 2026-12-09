@@ -71,7 +71,7 @@ uniform vec3 uInkK;      // how strong: the hatching, the stipple, the grit
 // layers of a mask at about the screen's own resolution
 uniform highp sampler2DArray uMask;
 uniform vec4 uCol;       // the column of words on a side: where it starts across (U0), column px per stone unit across, its top (y), column px per stone unit down
-uniform vec4 uMaskG;     // mask px per column px, a layer's stride and its overlap (mask px), the column's width (column px)
+uniform vec4 uMaskG;     // mask px per column px, a layer's stride and its overlap (mask px), how far across the mask is drawn (column px, less 3)
 uniform vec4 uIns[4];    // each side's words: first layer (-1: none), height (column px), how far cut (0 plain type, 1 cut), how far crumbled
 uniform vec4 uWin;       // the side whose lines are being cut or filled (-1: none), the window of them (top, bottom, column px), and where the crumbling starts (column px)
 uniform vec4 uWinS;      // how cut the words are above that window and below it, how fast the crumbling runs down, and where (column px) all is cut beyond the window
