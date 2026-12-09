@@ -15,10 +15,10 @@
 	--accent: #e2a05a;
 	--mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
 	/* the words, the gap, the slot each part stands in, one row's height */
-	--text: 25rem;
-	--gap: 56px;
-	--slot: 232px;
-	--row: 92px;
+	--text: 21rem;
+	--gap: 44px;
+	--slot: 264px;
+	--row: 128px;
 	--ease: cubic-bezier(.3, .7, .2, 1);
 	color-scheme: dark;
 }
@@ -61,15 +61,15 @@ a:hover { text-decoration-color: currentColor; }
 
 section { scroll-margin-top: 24px; }
 h2 {
-	margin: 76px 0 10px;
+	margin: 72px 0 6px;
 	font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
 	color: var(--faint);
 }
 .lede { color: var(--dim); max-width: 38ch; margin-bottom: 6px; }
 
-/* an item: its words on the left, the slot its part stands in on the right.
-   The slot spans the words and, once open, the details, so a drawer pulled
-   out stays beside what came out of it */
+/* an item: its words on the left, the slot its part stands in on the right,
+   level with its name. Pulled out, the part comes towards you where it is,
+   and the details open under the name */
 .item {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) var(--slot);
@@ -88,10 +88,16 @@ h2 {
 .row .meta { color: var(--faint); white-space: nowrap; }
 .item.peek .name { color: #f1ece2; }
 .item.open .name { color: var(--accent); }
-.row:focus-visible { outline-offset: -1px; }
+/* the row is tall (it spans the part); ring just the words so it never
+   crosses the details that open under them */
+.row:focus-visible { outline: none; }
+.row:focus-visible .name { outline: 1px solid var(--faint); outline-offset: 2px; }
 
 .det {
 	grid-area: 2 / 1;
+	/* the row centres the name beside the part; what opens starts right
+	   under the name, not under the whole row */
+	margin-top: calc((1.7em - var(--row)) / 2 + 4px);
 	display: grid; grid-template-rows: 0fr;
 	visibility: hidden;
 	transition: grid-template-rows .5s var(--ease), visibility 0s .5s;
@@ -105,9 +111,11 @@ h2 {
 .det .links a { color: var(--ink); display: inline-block; padding: 4px 0; }
 .ext { width: 7px; height: 7px; margin-left: 5px; vertical-align: 0; fill: none; stroke: currentColor; stroke-width: 1.2; }
 
-.slot { grid-column: 2; grid-row: 1 / 3; min-height: var(--row); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.slot { grid-column: 2; grid-row: 1; min-height: var(--row); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .no-gl .item { grid-template-columns: minmax(0, 1fr); }
 .no-gl .slot { display: none; }
+/* no parts to stand beside: the rows close up */
+:root.no-gl { --row: 56px; }
 
 #contact .mail { font-size: 1.08em; display: inline-block; padding: 6px 0; margin-top: 4px; }
 .socials { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 8px; }
@@ -115,17 +123,44 @@ h2 {
 .socials a:hover { color: var(--ink); }
 
 .sample {
-	position: fixed; left: 16px; bottom: 14px; z-index: 2;
-	font-size: 11px; line-height: 1; color: #4b4943; text-decoration: none; letter-spacing: .02em;
-	/* words scrolling under it pass behind, not through it */
-	background: var(--bg); padding: 4px 6px; margin: -4px -6px;
+	position: fixed; left: 16px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 3;
+	font-size: 11px; line-height: 1; color: rgb(220 214 201 / 0.3); text-decoration: none; letter-spacing: .02em;
 }
 .sample:hover { color: var(--dim); }
+/* one column: the words pass under the label, so the window's bottom edge
+   lets them go softly instead of crossing it */
+@media (max-width: 899px) {
+	body::after {
+		content: ""; position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none;
+		height: calc(64px + env(safe-area-inset-bottom));
+		background: linear-gradient(to top, var(--bg) calc(26px + env(safe-area-inset-bottom)), rgb(11 11 10 / 0));
+	}
+}
+
+/* a wide screen: the name and the sections stay at the left while the items
+   and their parts go by beside them */
+@media (min-width: 900px) {
+	.page {
+		display: grid;
+		grid-template-columns: 14rem calc(var(--text) + var(--gap) + var(--slot));
+		column-gap: clamp(48px, 6vw, 96px);
+		justify-content: center;
+		width: auto;
+		padding: 0 32px 0;
+	}
+	.who { position: sticky; top: 0; align-self: start; padding-top: max(72px, 17vh); }
+	main { padding: calc(max(72px, 17vh) + 3px) 0 max(140px, 24vh); }
+	main > section:first-child h2 { margin-top: 0; }
+	.jump { flex-direction: column; align-items: flex-start; gap: 0; margin-top: 34px; }
+	.jump a { padding: 3px 0 3px 14px; margin-left: -14px; position: relative; }
+	.jump a[aria-current="true"] { color: var(--ink); }
+	.jump a[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 50%; width: 6px; height: 1px; background: var(--accent); }
+}
 
 /* a phone: the words in a column, the parts in a narrow strip at their right;
    an item's name over its date, so long names keep one line */
 @media (max-width: 720px) {
-	:root { --gap: 10px; --slot: clamp(130px, 41vw, 176px); --row: 82px; }
+	:root { --gap: 10px; --slot: clamp(130px, 41vw, 176px); --row: 86px; }
 	body { font-size: 12.5px; }
 	.page { padding: 40px 14px 96px 22px; }
 	.jump { justify-content: space-between; gap: 0; margin-top: 14px; padding-right: 8px; }
@@ -133,10 +168,12 @@ h2 {
 	h2 { margin: 40px 0 4px; }
 	.row { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; line-height: 1.5; }
 	.row .meta { font-size: 11.5px; }
+	.det { margin-top: calc((3em - var(--row)) / 2 + 8px); }
 	.det .pad { padding-bottom: 20px; }
-	.det .links a { padding: 11px 0; }
-	.socials { gap: 0 22px; }
-	.socials a { padding: 11px 0; }
+	.det .links a { padding: 12px 0; }
+	.socials { display: grid; grid-template-columns: repeat(3, max-content); gap: 0 30px; }
+	.socials a { padding: 12px 0; }
+	#contact .mail { padding: 11px 0; margin-top: -1px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -193,7 +230,7 @@ h2 {
 		<h2 id="h-writing">Writing</h2>
 		<p class="lede">Notes on building, designing and shipping software.</p>
 		<ul>
-			<li class="item" data-shape="sheet">
+			<li class="item" data-shape="book">
 				<button class="row" id="b-soon" aria-expanded="false" aria-controls="d-soon"><span class="name">Coming soon</span></button>
 				<div class="det" id="d-soon" inert><div><div class="pad">
 					<p>The first posts are still being written. This page fills up once they are ready.</p>
@@ -264,16 +301,16 @@ h2 {
 </main>
 </div>
 <a class="sample" href="./index.html">Sample 3 · ASCII</a>
-<script>(()=>{var O=[" ",".",":","=","#","-",",","'","`","_","|","/","\\"],ae=5,we=new Set([".","-",",","'","`","_","|","/","\\"]);function ie(t,n){let o=O.length,e=document.createElement("canvas");e.width=t*o,e.height=n;let s=e.getContext("2d",{willReadFrequently:!0});s.fillStyle="#000",s.fillRect(0,0,e.width,e.height),s.fillStyle="#fff";let d=Math.max(5,Math.round(n*0.86));s.font=`${d}px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace`,s.textAlign="center",s.textBaseline="middle";for(let c=1;c<o;c++)s.fillText(O[c],c*t+t/2,n/2+d*0.04);let r=s.getImageData(0,0,e.width,n).data,f=new Float32Array(o*8);for(let c=0;c<o;c++)for(let m=0;m<3;m++){let x=Math.round(m*n/3),p=Math.round((m+1)*n/3);for(let y=0;y<2;y++){let w=c*t+Math.round(y*t/2),S=c*t+Math.round((y+1)*t/2),M=0;for(let T=x;T<p;T++)for(let A=w;A<S;A++)M+=r[(T*e.width+A)*4];let P=M/(Math.max(1,(S-w)*(p-x))*255);f[c*8+m*2+y]=P}}let l=0;for(let c=0;c<o;c++){let m=0,x=0;for(let p=0;p<6;p++)m=Math.max(m,f[c*8+p]),x+=f[c*8+p];for(let p=0;p<6;p++)f[c*8+p]/=m||1;if(f[c*8+6]=x,c<5&&x>l)l=x;f[c*8+7]=we.has(O[c])?1:0}for(let c=0;c<o;c++)f[c*8+6]/=l||1;return{canvas:e,vec:f,count:o}}var Se=O.length,Me=2.5,j=Me/2,ke=Math.atan2(-Math.cos(j),-Math.sin(j)),se=Math.PI/2-ke,V=(t)=>t.toFixed(6),ce=`#version 300 es
+<script>(()=>{var _=[" ",".",":","=","#","-",",","'","`","_","|","/","\\"],re=5,we=new Set([".","-",",","'","`","_","|","/","\\"]);function ie(t,n){let o=_.length,e=document.createElement("canvas");e.width=t*o,e.height=n;let s=e.getContext("2d",{willReadFrequently:!0});s.fillStyle="#000",s.fillRect(0,0,e.width,e.height),s.fillStyle="#fff";let d=Math.max(5,Math.round(n*0.86));s.font=`${d}px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace`,s.textAlign="center",s.textBaseline="middle";for(let c=1;c<o;c++)s.fillText(_[c],c*t+t/2,n/2+d*0.04);let a=s.getImageData(0,0,e.width,n).data,f=new Float32Array(o*8);for(let c=0;c<o;c++)for(let m=0;m<3;m++){let x=Math.round(m*n/3),p=Math.round((m+1)*n/3);for(let g=0;g<2;g++){let S=c*t+Math.round(g*t/2),A=c*t+Math.round((g+1)*t/2),w=0;for(let k=x;k<p;k++)for(let C=S;C<A;C++)w+=a[(k*e.width+C)*4];let F=w/(Math.max(1,(A-S)*(p-x))*255);f[c*8+m*2+g]=F}}let l=0;for(let c=0;c<o;c++){let m=0,x=0;for(let p=0;p<6;p++)m=Math.max(m,f[c*8+p]),x+=f[c*8+p];for(let p=0;p<6;p++)f[c*8+p]/=m||1;if(f[c*8+6]=x,c<5&&x>l)l=x;f[c*8+7]=we.has(_[c])?1:0}for(let c=0;c<o;c++)f[c*8+6]/=l||1;return{canvas:e,vec:f,count:o}}var ke=_.length,ae=`#version 300 es
 void main() {
 	vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
 	gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`,le=`#version 300 es
+}`,se=`#version 300 es
 precision highp float;
 precision highp int;
 
-#define NG ${Se}
-#define NF ${ae}
+#define NG ${ke}
+#define NF ${re}
 
 uniform vec2 uCellPx;     // one cell, device px
 uniform vec2 uCenter;     // where the camera looks, device px (GL origin)
@@ -283,9 +320,8 @@ uniform float uElev;      // and its height, as an angle
 uniform mat3 uObj;        // world -> object (the part's turn and tilt)
 uniform vec3 uT;          // the part's centre, world
 uniform vec3 uL;          // the key light, world, towards the light
-uniform int uKind;        // 0 a drawer, 1 a sheet
+uniform int uKind;        // 0 a drawer, 1 a book
 uniform vec3 uSize;       // half extents
-uniform float uOut;       // how far a drawer's tray is pulled out, world units
 uniform float uR;         // bounding sphere radius
 uniform float uBright;    // 0..1: the shading resolving as the part settles
 uniform float uAccent;    // 0..1: lit in the accent (the open drawer)
@@ -305,45 +341,27 @@ float sdBox(vec3 p, vec3 b, float r) {
 	return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
 }
 
-// A drawer: a sleeve, open at the front, and a tray in it, open at the top.
-// Shut, the tray's front sits a little back in the sleeve's frame; pulled, the
-// tray slides out towards you (uOut) and you can see into it.
+// A drawer: a plain block, its edges barely eased.
 float drawer(vec3 p) {
-	vec3 s = uSize;
-	float t = 0.05;
-	float sleeve = max(sdBox(p, s, 0.008), -sdBox(p - vec3(0.0, 0.0, t), s - vec3(t, t, 0.0), 0.0));
-	vec3 ts = vec3(s.x - t - 0.012, s.y - t - 0.012, s.z - t * 0.5 - 0.02);
-	vec3 q = p - vec3(0.0, 0.0, t * 0.5 - 0.02 + uOut);
-	float tray = sdBox(q, ts, 0.006);
-	float cav = sdBox(q - vec3(0.0, t, 0.0), vec3(ts.x - t * 0.8, ts.y, ts.z - t * 0.8), 0.0);
-	return min(sleeve, max(tray, -cav));
+	return sdBox(p, uSize, 0.01);
 }
 
-float sdArc(vec2 p, vec2 sc, float ra) {
-	p.x = abs(p.x);
-	return (sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra);
-}
-
-// A blank sheet lying flat, its far edge rolling up and over.
-float sheet(vec3 p) {
-	float th = 0.014;
-	float rc = uSize.y;
-	float zb = -uSize.z + rc * 0.9;
-	float zf = uSize.z;
-	vec2 q = vec2(p.z, p.y + rc * 0.85);
-	float dSeg = length(vec2(max(abs(q.x - (zb + zf) * 0.5) - (zf - zb) * 0.5, 0.0), q.y));
-	vec2 c = q - vec2(zb, rc);
-	float cr = ${V(Math.cos(se))}, sr = ${V(Math.sin(se))};
-	c = vec2(cr * c.x - sr * c.y, sr * c.x + cr * c.y);
-	float dArc = sdArc(c, vec2(${V(Math.sin(j))}, ${V(Math.cos(j))}), rc);
-	float d2 = min(dSeg, dArc) - th;
-	vec2 w = vec2(d2, abs(p.x) - uSize.x);
-	return min(max(w.x, w.y), 0.0) + length(max(w, 0.0));
+// An open book, its pages blank: two stacks of pages rising from the spine
+// in a shallow V.
+float book(vec3 p) {
+	vec3 s = uSize; // x: a page's half width, y: how far each side rises (radians), z: half depth
+	vec3 q = p;
+	q.x = abs(q.x);
+	q.y += 0.08;
+	float c = cos(s.y);
+	float sn = sin(s.y);
+	q.xy = vec2(c * q.x + sn * q.y, -sn * q.x + c * q.y);
+	return sdBox(q - vec3(s.x + 0.01, 0.0, 0.0), vec3(s.x, 0.035, s.z), 0.012);
 }
 
 float map(vec3 pw) {
 	vec3 p = uObj * (pw - uT);
-	return uKind == 0 ? drawer(p) : sheet(p);
+	return uKind == 0 ? drawer(p) : book(p);
 }
 
 vec2 sphere(vec3 o, vec3 d) {
@@ -396,13 +414,14 @@ float shade(vec2 px, out vec3 n) {
 	vec3 p = ro + rd * t;
 	n = normalAt(p);
 	float dif = max(dot(n, uL), 0.0);
-	float sh = dif > 0.001 ? shadow(p + n * 0.004, uL) : 0.0;
+	// a block cannot shadow itself; the book's pages can
+	float sh = dif < 0.001 ? 0.0 : uKind == 0 ? 1.0 : shadow(p + n * 0.004, uL);
 	float ao = clamp(0.35 + 11.0 * map(p + n * 0.06), 0.0, 1.0);
 	vec3 hv = normalize(uL - rd);
 	float spe = pow(max(dot(n, hv), 0.0), 60.0);
 	// a weak fill from the right keeps the far faces drawn, only sparser
 	float fill = max(dot(n, normalize(vec3(0.8, 0.3, 0.5))), 0.0);
-	float l = (0.06 + 0.22 * fill) * ao + sh * (0.72 * dif * ao + 0.16 * spe);
+	float l = (0.04 + 0.16 * fill) * ao + sh * (0.56 * dif * ao + 0.2 * spe);
 	return clamp(l, 0.0, 1.0) * uBright;
 }
 
@@ -426,8 +445,7 @@ void main() {
 		float l = shade(base + uCellPx * o, nn[k]);
 		s[k] = l;
 		if (l >= 0.0) {
-			// the far faces never go quite blank: the form keeps its outline
-			sum += max(l, 0.09 * uBright);
+			sum += l;
 			hits += 1.0;
 		}
 	}
@@ -438,11 +456,14 @@ void main() {
 	vec3 n0 = vec3(0.0);
 	for (int k = 5; k >= 0; k--) if (s[k] >= 0.0) n0 = nn[k];
 	float g[6];
-	bool fold = false;
+	float on = 0.0;
 	for (int k = 0; k < 6; k++) {
 		g[k] = s[k] >= 0.0 && dot(nn[k], n0) > 0.82 ? 1.0 : 0.0;
-		if (s[k] >= 0.0 && g[k] < 0.5) fold = true;
+		on += g[k];
 	}
+	// a fold only where it truly crosses the cell (two samples or more either
+	// side); one stray sample over an edge stays part of the face
+	bool fold = on > 1.5 && hits - on > 1.5;
 
 	int best = 0;
 	float bestD = 1e9;
@@ -451,18 +472,25 @@ void main() {
 		float gx = (g[1] + g[3] + g[5]) - (g[0] + g[2] + g[4]);
 		float gy = (g[0] + g[1]) - (g[4] + g[5]);
 		gy *= 1.5;
-		if (abs(gy) > 1.6 * abs(gx)) best = ${O.indexOf("_")};
-		else if (abs(gx) > 1.6 * abs(gy)) best = ${O.indexOf("|")};
-		else best = gx * gy > 0.0 ? ${O.indexOf("\\")} : ${O.indexOf("/")};
-	} else if (hits > 3.5) {
-		// the form fills the cell: a fill by its light (a missed corner counts
-		// dark), dithered on the page's own grid only close to a step, so a face
-		// stays even and a face changing light changes a few characters at a time
-		ivec2 q = ivec2(gl_FragCoord.xy) + uGridOff;
-		int bi = (q.x & 1) + ((q.y & 1) << 1) + (((q.x >> 1) & 1) << 2) + (((q.y >> 1) & 1) << 3);
-		float bayer = float(int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)[bi]) / 16.0;
-		float level = pow(sum / 6.0, uGamma) * float(NF - 1) + 0.5 + (bayer - 0.47) * 0.36;
-		best = int(clamp(floor(level), 1.0, float(NF - 1)));
+		if (abs(gy) > 1.6 * abs(gx)) best = ${_.indexOf("_")};
+		else if (abs(gx) > 1.6 * abs(gy)) best = ${_.indexOf("|")};
+		else best = gx * gy > 0.0 ? ${_.indexOf("\\")} : ${_.indexOf("/")};
+	} else if (hits > 3.5 || uBright < 0.55) {
+		// the form fills the cell (or is still faint): a fill by its light (a
+		// missed corner counts dark), dithered with a fixed noise on the page's
+		// own grid only close to a step, so a face stays even and a face
+		// changing light changes a few characters at a time
+		vec2 q = vec2(ivec2(gl_FragCoord.xy) + uGridOff);
+		float noise = fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715))));
+		float level = pow(sum / 6.0, uGamma) * float(NF - 1) + 0.5 + (noise - 0.5) * 0.4;
+		best = int(clamp(floor(level), 0.0, float(NF - 1)));
+	} else if (hits < 2.5 && s[4] < 0.0 && s[5] < 0.0) {
+		// a sliver along the underside of a form: the fill above already ends
+		// it; a tick here only frays the edge
+		discard;
+	} else if (s[0] < 0.0 == s[2] < 0.0 && s[2] < 0.0 == s[4] < 0.0 && s[1] < 0.0 == s[3] < 0.0 && s[3] < 0.0 == s[5] < 0.0) {
+		// half the cell, split down the middle: an upright edge
+		best = ${_.indexOf("|")};
 	} else {
 		// its outline crosses the cell: the mark shaped like what it covers
 		vec4 ca = vec4(step(0.0, s[0]), step(0.0, s[1]), step(0.0, s[2]), step(0.0, s[3]));
@@ -477,7 +505,7 @@ void main() {
 		}
 	}
 	outColor = vec4(float(best) / 255.0, tone, uAccent, 1.0);
-}`,fe=`#version 300 es
+}`,ce=`#version 300 es
 precision highp float;
 precision highp int;
 
@@ -502,7 +530,7 @@ void main() {
 	vec3 col = mix(uLow, uInk, tone);
 	col = mix(col, uAccentCol * (0.6 + 0.5 * tone), g.b);
 	outColor = vec4(col * a, a);
-}`;var Z=(t)=>[1,3,5].map((n)=>Number.parseInt(t.slice(n,n+2),16)/255);function ue(t,n){let o=(r,f)=>{let l=t.createShader(r);if(t.shaderSource(l,f),t.compileShader(l),!t.getShaderParameter(l,t.COMPILE_STATUS))throw Error(t.getShaderInfoLog(l)||"shader");return l},e=t.createProgram();if(t.attachShader(e,o(t.VERTEX_SHADER,ce)),t.attachShader(e,o(t.FRAGMENT_SHADER,n)),t.linkProgram(e),!t.getProgramParameter(e,t.LINK_STATUS))throw Error(t.getProgramInfoLog(e)||"link");let s={},d=t.getProgramParameter(e,t.ACTIVE_UNIFORMS);for(let r=0;r<d;r++){let f=t.getActiveUniform(e,r).name.replace(/\[0\]$/,"");s[f]=t.getUniformLocation(e,f)}return{p:e,u:s}}function he(t,n,o){let e=t.getContext("webgl2",{alpha:!0,premultipliedAlpha:!0,antialias:!1,depth:!1,stencil:!1,preserveDrawingBuffer:!1,powerPreference:"default"});if(!e)return null;let s,d;try{s=ue(e,le),d=ue(e,fe)}catch(a){return console.warn(a),null}let r=e.createVertexArray(),f=Z(n.ink),l=Z(n.low),c=Z(n.accent),m=0,x=0,p=0,y=0,w=0,S=0,M=null,P=null,T=null,A=null,E=new Int32Array(o*4),_=0;function k(a,g,v,L){if(v!==p||L!==y||!T){p=v,y=L;let F=ie(p,y);if(A=F.vec,T)e.deleteTexture(T);T=e.createTexture(),e.bindTexture(e.TEXTURE_2D,T),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!0),e.texImage2D(e.TEXTURE_2D,0,e.RGBA8,e.RGBA,e.UNSIGNED_BYTE,F.canvas),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!1),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE),e.useProgram(s.p),e.uniform4fv(s.u.uGlyph,A),m=0}if(a===m&&g===x)return;if(m=a,x=g,t.width=m,t.height=x,w=Math.ceil(m/p),S=Math.ceil(x/y),M)e.deleteTexture(M),e.deleteFramebuffer(P);M=e.createTexture(),e.bindTexture(e.TEXTURE_2D,M),e.texImage2D(e.TEXTURE_2D,0,e.RGBA8,w,S,0,e.RGBA,e.UNSIGNED_BYTE,null),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE),P=e.createFramebuffer(),e.bindFramebuffer(e.FRAMEBUFFER,P),e.framebufferTexture2D(e.FRAMEBUFFER,e.COLOR_ATTACHMENT0,e.TEXTURE_2D,M,0),e.bindFramebuffer(e.FRAMEBUFFER,null)}function N(){e.bindVertexArray(r),e.disable(e.SCISSOR_TEST),e.bindFramebuffer(e.FRAMEBUFFER,P),e.viewport(0,0,w,S),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT),e.useProgram(s.p);let a=s.u;e.uniform2f(a.uCellPx,p,y),e.enable(e.SCISSOR_TEST),_=0}function X(a){let g=Math.floor(a.bx0/p),v=Math.floor(a.by0/y),L=Math.ceil(a.bx1/p),F=Math.ceil(a.by1/y);if(g<0)g=0;if(v<0)v=0;if(L>w)L=w;if(F>S)F=S;if(L<=g||F<=v||_>=E.length/4)return;let Y=_*4;E[Y]=g,E[Y+1]=v,E[Y+2]=L,E[Y+3]=F,_++,e.scissor(g,v,L-g,F-v);let b=s.u;e.uniform2f(b.uCenter,a.cx,a.cy),e.uniform1f(b.uFocal,a.focal),e.uniform1f(b.uD,a.d),e.uniform1f(b.uElev,a.elev),e.uniformMatrix3fv(b.uObj,!1,a.obj),e.uniform3f(b.uT,a.tx,a.ty,a.tz),e.uniform3f(b.uL,a.lx,a.ly,a.lz),e.uniform1i(b.uKind,a.kind),e.uniform3fv(b.uSize,a.size),e.uniform1f(b.uOut,a.out),e.uniform1f(b.uR,a.r),e.uniform1f(b.uBright,a.bright),e.uniform1f(b.uAccent,a.accent),e.uniform1f(b.uGamma,a.gamma),e.uniform2i(b.uGridOff,a.gx,a.gy),e.drawArrays(e.TRIANGLES,0,3)}function H(){if(e.bindFramebuffer(e.FRAMEBUFFER,null),e.viewport(0,0,m,x),e.disable(e.SCISSOR_TEST),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT),_===0)return;e.useProgram(d.p);let a=d.u;e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,M),e.uniform1i(a.uCells,0),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,T),e.uniform1i(a.uAtlas,1),e.uniform2i(a.uCell,p,y),e.uniform3f(a.uInk,f[0],f[1],f[2]),e.uniform3f(a.uLow,l[0],l[1],l[2]),e.uniform3f(a.uAccentCol,c[0],c[1],c[2]),e.enable(e.SCISSOR_TEST);for(let g=0;g<_;g++){let v=g*4;e.scissor(E[v]*p,E[v+1]*y,(E[v+2]-E[v])*p,(E[v+3]-E[v+1])*y),e.drawArrays(e.TRIANGLES,0,3)}}return{gl:e,resize:k,begin:N,part:X,present:H}}var W=matchMedia("(prefers-reduced-motion: reduce)"),Ae=matchMedia("(hover: none)"),_e=matchMedia("(max-width: 720px)"),Q=document.getElementById("gl"),te=9,ye=0.4,Le=0.34,Fe=0.6,de=0.22,ge=1.15,Ce=-0.24,oe=0.5,me={drawer:{kind:0,size:[0.86,0.27,0.46],spanW:2,spanH:0.86},plaque:{kind:0,size:[0.86,0.18,0.42],spanW:1.95,spanH:0.7},sheet:{kind:1,size:[0.74,0.2,0.6],spanW:1.85,spanH:0.86}},R=[...document.querySelectorAll(".item")].map((t,n)=>{let o=me[t.dataset.shape]||me.drawer,e=o.size;return{i:n,li:t,btn:t.querySelector(".row"),det:t.querySelector(".det"),slot:t.querySelector(".slot"),kind:o.kind,shape:o,size:Float32Array.from(e),r:Math.hypot(e[0],e[1]*(o.kind===1?2.2:1),e[2]*(o.kind===0?1+ge:1))+0.06,twist:[0.05,-0.04,0.02,-0.03,0.04,-0.05,0.03,-0.02,0.05][n%9],x:0,y:0,w:0,h:0,p:W.matches?1:0,pv:0,lift:0,lv:0,born:0}});R.forEach((t)=>t.li.dataset.i=String(t.i));var C=he(Q,{ink:"#dcd6c9",low:"#4f4b43",accent:"#e2a05a"},R.length);if(!C)document.documentElement.classList.add("no-gl");var U=-1,G=-1,J=!0,i={dpr:1,cw:0,ch:0,left:0,top:-1e9,W:0,H:0,vh:0,lastW:0,row:70,pxu:60},u={x:0,y:0,tx:0,ty:0,last:-1e9,t:0};function Ee(){u.tx=innerWidth*0.3,u.ty=innerHeight*0.22}Ee();u.x=u.tx;u.y=u.ty;var h={cx:0,cy:0,focal:0,d:te,elev:oe,obj:new Float32Array(9),tx:0,ty:0,tz:0,lx:0,ly:0,lz:0,kind:0,size:null,r:1,out:0,bright:1,accent:0,gamma:1,gx:0,gy:0,bx0:0,by0:0,bx1:0,by1:0};function ne(t){if(U===t)return;U=t;for(let n of R){let o=n.i===t;n.btn.setAttribute("aria-expanded",String(o)),n.li.classList.toggle("open",o),n.det.inert=!o}I()}function K(t){if(G===t)return;if(G>=0)R[G].li.classList.remove("peek");if(G=t,t>=0)R[t].li.classList.add("peek");I()}document.addEventListener("click",(t)=>{let n=t.target;if(!(n instanceof Element))return;let o=n.closest(".row, .slot");if(o){let e=Number(o.closest(".item").dataset.i);ne(U===e?-1:e);return}if(U>=0&&!R[U].li.contains(n))ne(-1)});document.addEventListener("keydown",(t)=>{if(t.key!=="Escape"||U<0)return;let n=R[U],o=n.li.contains(document.activeElement);if(ne(-1),o)n.btn.focus()});for(let t of R){for(let n of[t.btn,t.slot])n.addEventListener("pointerenter",(o)=>o.pointerType==="mouse"&&K(t.i)),n.addEventListener("pointerleave",(o)=>o.pointerType==="mouse"&&K(-1));t.btn.addEventListener("focus",()=>t.btn.matches(":focus-visible")&&K(t.i)),t.btn.addEventListener("blur",()=>G===t.i&&K(-1))}addEventListener("pointermove",(t)=>{if(t.pointerType!=="mouse"&&t.pointerType!=="pen")return;u.tx=t.clientX,u.ty=t.clientY,u.last=performance.now(),I()},{passive:!0});var be=(t)=>{let n=t.touches[0];if(!n)return;u.tx=n.clientX,u.ty=n.clientY,u.last=performance.now(),I()};addEventListener("touchstart",be,{passive:!0});addEventListener("touchmove",be,{passive:!0});function Te(){let t=scrollX,n=scrollY;for(let o of R){let e=o.slot.getBoundingClientRect();o.x=e.left+t,o.y=e.top+n,o.w=e.width,o.h=e.height}i.row=R[0].btn.getBoundingClientRect().height,J=!0}function Re(t,n){let o=i.vh,e=i.H/i.dpr;if(!n&&t>=i.top+0.06*o&&t+innerHeight<=i.top+e-0.06*o)return!1;let s=i.ch/i.dpr;return i.top=Math.round((t-ye*o)/s)*s,Q.style.transform=`translate3d(${i.left}px,${i.top}px,0)`,!0}function ee(){if(!C)return;Te();let t=Math.min(2,devicePixelRatio||1),n=_e.matches;i.dpr=t,i.cw=Math.max(3,Math.round((n?4:5)*t)),i.ch=Math.max(6,Math.round((n?8:9)*t));let o=Math.abs(innerWidth-i.lastW)<1;i.vh=o?Math.max(i.vh,innerHeight):innerHeight,i.lastW=innerWidth;let e=R[0],s=30;i.left=Math.floor((e.x-s)*t)/t;let d=Math.ceil((e.w+2*s)*t/i.cw)*i.cw,r=Math.ceil(i.vh*(1+2*ye)*t/i.ch)*i.ch;i.W=d,i.H=r,C.resize(d,r,i.cw,i.ch),Q.style.width=`${d/t}px`,Q.style.height=`${r/t}px`,i.pxu=Math.min(e.w*0.88/1.9,i.row*0.66/0.9),Re(scrollY,!0),I()}if(C){new ResizeObserver(()=>{Te(),I()}).observe(document.body),addEventListener("resize",ee),document.fonts?.ready.then(ee),ee();let t=performance.now()+120,n=0;for(let o of R){let e=o.y+o.h/2-scrollY;if(e>-o.h&&e<innerHeight)o.born=t+90*n++}}function pe(t,n,o,e,s,d){let r=t[n]-e,f=t[o],l=Math.exp(-s*d),c=(r+(f+s*r)*d)*l,m=(f-s*(f+s*r)*d)*l;if(Math.abs(c)<0.0005&&Math.abs(m)<0.005)return t[n]=e,t[o]=0,!1;return t[n]=e+c,t[o]=m,!0}var D=(t,n,o)=>t<n?n:t>o?o:t,Pe=(t)=>t*t*(3-2*t),z=0,q=0,xe=0,ve=-1,B=!document.hidden;function re(t){if(z=0,!B||!C)return;let n=Math.min(0.05,q?(t-q)/1000:0.016);q=t;let o=W.matches,e=scrollY,s=innerHeight,d=!1,r=Re(e,!1);if(e!==ve)r=!0,ve=e;let f=!1;if(!o){if(u.t+=n,Ae.matches&&t-u.last>2600)f=!0,u.tx=innerWidth*(0.32+0.2*Math.sin(u.t/7.1)),u.ty=s*(0.45+0.3*Math.sin(u.t/10.3+1.1));let l=1-Math.exp(-n/(f?1.2:0.5));if(u.x+=(u.tx-u.x)*l,u.y+=(u.ty-u.y)*l,Math.abs(u.tx-u.x)+Math.abs(u.ty-u.y)>0.5)d=!0}for(let l of R){let c=l.y+i.row/2-e,m=1;if(!o&&t<l.born)m=0,d=!0;else if(!o)m=D((s*0.98-c)/(s*0.24),0,1);if(o)l.p=m,l.pv=0;else if(pe(l,"p","pv",m,9,n))d=!0;let x=U===l.i?1:G===l.i?0.14:0;if(o)l.lift=x,l.lv=0;else if(pe(l,"lift","lv",x,10,n))d=!0}if(J||r||d||f&&t-xe>50)Oe(e,s),xe=t,J=!1;if(d||f)z=requestAnimationFrame(re);else q=0}function Oe(t,n){let o=W.matches,e=i.dpr,s=i.H/e,d=i.pxu*e*te;h.focal=d,h.gx=Math.round(i.left*e/i.cw),h.gy=-Math.round((i.top*e+i.H)/i.ch),C.begin();for(let r of R){let f=Pe(D(r.p,0,1)),l=D(r.lift,0,1.2),c=i.pxu,m=r.x+r.w/2-i.left,x=r.y+r.h/2-i.top,p=r.r*c*1.35+12;if(x+p<0||x-p>s)continue;if(f<0.002)continue;let y=(r.y+r.h/2-t)/n,w=o?oe:oe+0.26*D(y-0.42,-0.55,0.6),S=Math.min(1,l);w+=(0.42-w)*S;let M=(Ce+r.twist+(1-f)*Fe)*(1-S),P=r.kind===1?-0.5*S:0,T=Math.cos(M),A=Math.sin(M),E=Math.cos(P),_=Math.sin(P),k=h.obj;k[0]=T,k[1]=_*A,k[2]=E*A,k[3]=0,k[4]=E,k[5]=-_,k[6]=-A,k[7]=_*T,k[8]=E*T,h.tx=0,h.ty=-(1-f)*Le,h.tz=l*de,h.cx=m*e,h.cy=(s-x)*e,h.elev=w,h.kind=r.kind,h.size=r.size,h.r=r.r,h.out=r.kind===0?l*ge*r.size[2]:0;let N=-0.3,X=1,H=0.36;if(!o){let L=D((u.x-(r.x+r.w/2-scrollX))/n,-0.9,0.9),F=D((r.y+r.h/2-t-u.y)/n,-0.9,0.9);N+=0.75*L,X+=0.6*F}let a=1/Math.hypot(N,X,H);h.lx=N*a,h.ly=X*a,h.lz=H*a,h.bright=(0.08+0.92*f)*(1+0.1*Math.min(1,l)),h.accent=U===r.i?Math.min(1,l*1.4):0;let g=r.r*d/(te-r.r-de)+2*i.cw,v=h.cy+h.ty*c*e-0.1*c*e;h.bx0=h.cx-g,h.bx1=h.cx+g,h.by0=v-g,h.by1=v+g,C.part(h)}C.present()}function I(){if(J=!0,!z&&B&&C)z=requestAnimationFrame(re)}addEventListener("scroll",()=>{if(!z&&B&&C)z=requestAnimationFrame(re)},{passive:!0});document.addEventListener("visibilitychange",()=>{if(B=!document.hidden,!B&&z)cancelAnimationFrame(z),z=0;if(q=0,B)I()});W.addEventListener("change",()=>{if(W.matches)Ee();I()});I();})();
+}`;var J=(t)=>[1,3,5].map((n)=>Number.parseInt(t.slice(n,n+2),16)/255);function le(t,n){let o=(a,f)=>{let l=t.createShader(a);if(t.shaderSource(l,f),t.compileShader(l),!t.getShaderParameter(l,t.COMPILE_STATUS))throw Error(t.getShaderInfoLog(l)||"shader");return l},e=t.createProgram();if(t.attachShader(e,o(t.VERTEX_SHADER,ae)),t.attachShader(e,o(t.FRAGMENT_SHADER,n)),t.linkProgram(e),!t.getProgramParameter(e,t.LINK_STATUS))throw Error(t.getProgramInfoLog(e)||"link");let s={},d=t.getProgramParameter(e,t.ACTIVE_UNIFORMS);for(let a=0;a<d;a++){let f=t.getActiveUniform(e,a).name.replace(/\[0\]$/,"");s[f]=t.getUniformLocation(e,f)}return{p:e,u:s}}function fe(t,n,o){let e=t.getContext("webgl2",{alpha:!0,premultipliedAlpha:!0,antialias:!1,depth:!1,stencil:!1,preserveDrawingBuffer:!1,powerPreference:"default"});if(!e)return null;let s,d;try{s=le(e,se),d=le(e,ce)}catch(r){return console.warn(r),null}let a=e.createVertexArray(),f=J(n.ink),l=J(n.low),c=J(n.accent),m=0,x=0,p=0,g=0,S=0,A=0,w=null,F=null,k=null,C=null,b=new Int32Array(o*4),y=0;function z(r,E,v,M){if(v!==p||M!==g||!k){p=v,g=M;let D=ie(p,g);if(C=D.vec,k)e.deleteTexture(k);k=e.createTexture(),e.bindTexture(e.TEXTURE_2D,k),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!0),e.texImage2D(e.TEXTURE_2D,0,e.RGBA8,e.RGBA,e.UNSIGNED_BYTE,D.canvas),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!1),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE),e.useProgram(s.p),e.uniform4fv(s.u.uGlyph,C),m=0}if(r===m&&E===x)return;if(m=r,x=E,t.width=m,t.height=x,S=Math.ceil(m/p),A=Math.ceil(x/g),w)e.deleteTexture(w),e.deleteFramebuffer(F);w=e.createTexture(),e.bindTexture(e.TEXTURE_2D,w),e.texImage2D(e.TEXTURE_2D,0,e.RGBA8,S,A,0,e.RGBA,e.UNSIGNED_BYTE,null),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE),F=e.createFramebuffer(),e.bindFramebuffer(e.FRAMEBUFFER,F),e.framebufferTexture2D(e.FRAMEBUFFER,e.COLOR_ATTACHMENT0,e.TEXTURE_2D,w,0),e.bindFramebuffer(e.FRAMEBUFFER,null)}function B(){e.bindVertexArray(a),e.disable(e.SCISSOR_TEST),e.bindFramebuffer(e.FRAMEBUFFER,F),e.viewport(0,0,S,A),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT),e.useProgram(s.p);let r=s.u;e.uniform2f(r.uCellPx,p,g),e.enable(e.SCISSOR_TEST),y=0}function H(r){let E=Math.floor(r.bx0/p),v=Math.floor(r.by0/g),M=Math.ceil(r.bx1/p),D=Math.ceil(r.by1/g);if(E<0)E=0;if(v<0)v=0;if(M>S)M=S;if(D>A)D=A;if(M<=E||D<=v||y>=b.length/4)return;let Y=y*4;b[Y]=E,b[Y+1]=v,b[Y+2]=M,b[Y+3]=D,y++,e.scissor(E,v,M-E,D-v);let T=s.u;e.uniform2f(T.uCenter,r.cx,r.cy),e.uniform1f(T.uFocal,r.focal),e.uniform1f(T.uD,r.d),e.uniform1f(T.uElev,r.elev),e.uniformMatrix3fv(T.uObj,!1,r.obj),e.uniform3f(T.uT,r.tx,r.ty,r.tz),e.uniform3f(T.uL,r.lx,r.ly,r.lz),e.uniform1i(T.uKind,r.kind),e.uniform3fv(T.uSize,r.size),e.uniform1f(T.uR,r.r),e.uniform1f(T.uBright,r.bright),e.uniform1f(T.uAccent,r.accent),e.uniform1f(T.uGamma,r.gamma),e.uniform2i(T.uGridOff,r.gx,r.gy),e.drawArrays(e.TRIANGLES,0,3)}function X(){if(e.bindFramebuffer(e.FRAMEBUFFER,null),e.viewport(0,0,m,x),e.disable(e.SCISSOR_TEST),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT),y===0)return;e.useProgram(d.p);let r=d.u;e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,w),e.uniform1i(r.uCells,0),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,k),e.uniform1i(r.uAtlas,1),e.uniform2i(r.uCell,p,g),e.uniform3f(r.uInk,f[0],f[1],f[2]),e.uniform3f(r.uLow,l[0],l[1],l[2]),e.uniform3f(r.uAccentCol,c[0],c[1],c[2]),e.enable(e.SCISSOR_TEST);for(let E=0;E<y;E++){let v=E*4;e.scissor(b[v]*p,b[v+1]*g,(b[v+2]-b[v])*p,(b[v+3]-b[v+1])*g),e.drawArrays(e.TRIANGLES,0,3)}}return{gl:e,resize:z,begin:B,part:H,present:X}}var W=matchMedia("(prefers-reduced-motion: reduce)"),Se=matchMedia("(hover: none)"),Ae=matchMedia("(max-width: 720px)"),j=document.getElementById("gl"),ee=9,ge=0.4,Me=0.34,_e=0.6,ue=0.9,Le=-0.24,te=0.5,he={drawer:{kind:0,size:[0.86,0.27,0.46]},plaque:{kind:0,size:[0.86,0.18,0.42]},book:{kind:1,size:[0.5,0.32,0.5]}},R=[...document.querySelectorAll(".item")].map((t,n)=>{let o=he[t.dataset.shape]||he.drawer,e=o.size;return{i:n,li:t,btn:t.querySelector(".row"),det:t.querySelector(".det"),slot:t.querySelector(".slot"),kind:o.kind,size:Float32Array.from(e),r:(o.kind===1?Math.hypot(e[0]*2+0.1,0.3,e[2]+0.04):Math.hypot(e[0],e[1],e[2]))+0.06,twist:[0.05,-0.04,0.02,-0.03,0.04,-0.05,0.03,-0.02,0.05][n%9],x:0,y:0,w:0,h:0,p:W.matches?1:0,pv:0,lift:0,lv:0,born:0}});R.forEach((t)=>t.li.dataset.i=String(t.i));var L=fe(j,{ink:"#c4beb1",low:"#4a463f",accent:"#e2a05a"},R.length);if(!L)document.documentElement.classList.add("no-gl");var P=-1,G=-1,K=!0,i={dpr:1,cw:0,ch:0,left:0,top:-1e9,W:0,H:0,vh:0,lastW:0,row:70,pxu:60},u={x:0,y:0,tx:0,ty:0,last:-1e9,t:0};function ve(){u.tx=innerWidth*0.3,u.ty=innerHeight*0.22}ve();u.x=u.tx;u.y=u.ty;var h={cx:0,cy:0,focal:0,d:ee,elev:te,obj:new Float32Array(9),tx:0,ty:0,tz:0,lx:0,ly:0,lz:0,kind:0,size:null,r:1,bright:1,accent:0,gamma:1,gx:0,gy:0,bx0:0,by0:0,bx1:0,by1:0};function oe(t){if(P===t)return;P=t;for(let n of R){let o=n.i===t;n.btn.setAttribute("aria-expanded",String(o)),n.li.classList.toggle("open",o),n.det.inert=!o}O()}function V(t){if(G===t)return;if(G>=0)R[G].li.classList.remove("peek");if(G=t,t>=0)R[t].li.classList.add("peek");O()}document.addEventListener("click",(t)=>{let n=t.target;if(!(n instanceof Element))return;let o=n.closest(".row, .slot");if(o){let e=Number(o.closest(".item").dataset.i);oe(P===e?-1:e);return}if(P>=0&&!R[P].li.contains(n))oe(-1)});document.addEventListener("keydown",(t)=>{if(t.key!=="Escape"||P<0)return;let n=R[P],o=n.li.contains(document.activeElement);if(oe(-1),o)n.btn.focus()});for(let t of R){for(let n of[t.btn,t.slot])n.addEventListener("pointerenter",(o)=>o.pointerType==="mouse"&&V(t.i)),n.addEventListener("pointerleave",(o)=>o.pointerType==="mouse"&&V(-1));t.btn.addEventListener("focus",()=>t.btn.matches(":focus-visible")&&V(t.i)),t.btn.addEventListener("blur",()=>G===t.i&&V(-1))}var ye=[...document.querySelectorAll(".jump a")],Q=ye.map((t)=>document.querySelector(t.getAttribute("href"))),Ee=new Float32Array(Q.length),de=-2;function Fe(t,n){let o=-1;for(let e=0;e<Q.length;e++)if(Ee[e]<=t+n*0.36)o=e;if(t+n>=document.documentElement.scrollHeight-4)o=Q.length-1;if(o===de)return;de=o,ye.forEach((e,s)=>s===o?e.setAttribute("aria-current","true"):e.removeAttribute("aria-current"))}addEventListener("pointermove",(t)=>{if(t.pointerType!=="mouse"&&t.pointerType!=="pen")return;u.tx=t.clientX,u.ty=t.clientY,u.last=performance.now(),O()},{passive:!0});var be=(t)=>{let n=t.touches[0];if(!n)return;u.tx=n.clientX,u.ty=n.clientY,u.last=performance.now(),O()};addEventListener("touchstart",be,{passive:!0});addEventListener("touchmove",be,{passive:!0});function Te(){let t=scrollX,n=scrollY;for(let o of R){let e=o.slot.getBoundingClientRect();o.x=e.left+t,o.y=e.top+n,o.w=e.width,o.h=e.height}i.row=R[0].btn.getBoundingClientRect().height,Q.forEach((o,e)=>Ee[e]=o.getBoundingClientRect().top+n),K=!0}function Re(t,n){let o=i.vh,e=i.H/i.dpr;if(!n&&t>=i.top+0.06*o&&t+innerHeight<=i.top+e-0.06*o)return!1;let s=i.ch/i.dpr;return i.top=Math.round((t-ge*o)/s)*s,j.style.transform=`translate3d(${i.left}px,${i.top}px,0)`,!0}function Z(){if(!L)return;Te();let t=Math.min(2,devicePixelRatio||1),n=Ae.matches;i.dpr=t,i.cw=Math.max(3,Math.round((n?4:5)*t)),i.ch=Math.max(6,Math.round((n?8:9)*t));let o=Math.abs(innerWidth-i.lastW)<1;i.vh=o?Math.max(i.vh,innerHeight):innerHeight,i.lastW=innerWidth;let e=R[0],s=30;i.left=Math.floor((e.x-s)*t)/t;let d=Math.ceil((e.w+2*s)*t/i.cw)*i.cw,a=Math.ceil(i.vh*(1+2*ge)*t/i.ch)*i.ch;i.W=d,i.H=a,L.resize(d,a,i.cw,i.ch),j.style.width=`${d/t}px`,j.style.height=`${a/t}px`,i.pxu=Math.min(e.w*0.8/1.9,i.row*0.6/0.92),Re(scrollY,!0),O()}if(L){new ResizeObserver(()=>{Te(),O()}).observe(document.body),addEventListener("resize",Z),document.fonts?.ready.then(Z),Z();let t=performance.now()+120,n=0;for(let o of R){let e=o.y+o.h/2-scrollY;if(e>-o.h&&e<innerHeight)o.born=t+90*n++}}function me(t,n,o,e,s,d){let a=t[n]-e,f=t[o],l=Math.exp(-s*d),c=(a+(f+s*a)*d)*l,m=(f-s*(f+s*a)*d)*l;if(Math.abs(c)<0.0005&&Math.abs(m)<0.005)return t[n]=e,t[o]=0,!1;return t[n]=e+c,t[o]=m,!0}var I=(t,n,o)=>t<n?n:t>o?o:t,Ce=(t)=>t*t*(3-2*t),U=0,q=0,pe=0,xe=-1,N=!document.hidden;function ne(t){if(U=0,!N||!L)return;let n=Math.min(0.05,q?(t-q)/1000:0.016);q=t;let o=W.matches,e=scrollY,s=innerHeight,d=!1,a=Re(e,!1);if(e!==xe)a=!0,xe=e,Fe(e,s);let f=!1;if(!o){if(u.t+=n,Se.matches&&t-u.last>2600)f=!0,u.tx=innerWidth*(0.32+0.2*Math.sin(u.t/7.1)),u.ty=s*(0.45+0.3*Math.sin(u.t/10.3+1.1));let l=1-Math.exp(-n/(f?1.2:0.5));if(u.x+=(u.tx-u.x)*l,u.y+=(u.ty-u.y)*l,Math.abs(u.tx-u.x)+Math.abs(u.ty-u.y)>0.5)d=!0}for(let l of R){let c=l.y+i.row/2-e,m=1;if(!o&&t<l.born)m=0,d=!0;else if(!o)m=I((s*1.02-c)/(s*0.2),0,1);if(o)l.p=m,l.pv=0;else if(me(l,"p","pv",m,9,n))d=!0;let x=P===l.i?1:G===l.i?0.14:0;if(o)l.lift=x,l.lv=0;else if(me(l,"lift","lv",x,10,n))d=!0}if(K||a||d||f&&t-pe>80)Pe(e,s),pe=t,K=!1;if(d||f)U=requestAnimationFrame(ne);else q=0}function Pe(t,n){let o=W.matches,e=i.dpr,s=i.H/e,d=i.pxu*e*ee;h.focal=d,h.gx=Math.round(i.left*e/i.cw),h.gy=-Math.round((i.top*e+i.H)/i.ch),L.begin();for(let a of R){let f=Ce(I(a.p,0,1)),l=I(a.lift,0,1.2),c=i.pxu,m=a.x+a.w/2-i.left,x=a.y+a.h/2-i.top,p=a.r*c*1.35+12;if(x+p<0||x-p>s)continue;if(f<0.002)continue;let g=(a.y+a.h/2-t)/n,S=a.kind===1,A=S?0.3:0,w=A+(o?te:te+0.26*I(g-0.42,-0.55,0.6)),F=Math.min(1,l);w+=(0.36+A-w)*F;let k=((S?0:Le)+a.twist+(1-f)*_e)*(1-F),C=Math.cos(k),b=Math.sin(k),y=h.obj;y[0]=C,y[1]=0,y[2]=b,y[3]=0,y[4]=1,y[5]=0,y[6]=-b,y[7]=0,y[8]=C,h.tx=0,h.ty=-(1-f)*Me,h.tz=l*ue,h.cx=m*e,h.cy=(s-x)*e,h.elev=w,h.kind=a.kind,h.size=a.size,h.r=a.r;let z=-0.3,B=1,H=0.36;if(!o){let v=I((u.x-(a.x+a.w/2-scrollX))/n,-0.9,0.9),M=I((a.y+a.h/2-t-u.y)/n,-0.9,0.9);z+=0.75*v,B+=0.6*M}let X=1/Math.hypot(z,B,H);h.lx=z*X,h.ly=B*X,h.lz=H*X,h.bright=0.08+0.92*f,h.accent=P===a.i?Math.min(1,l*1.4):0;let r=a.r*d/(ee-a.r-ue)+2*i.cw,E=h.cy+h.ty*c*e-0.1*c*e;h.bx0=h.cx-r,h.bx1=h.cx+r,h.by0=E-r,h.by1=E+r,L.part(h)}L.present()}function O(){if(K=!0,!U&&N&&L)U=requestAnimationFrame(ne)}addEventListener("scroll",()=>{if(!U&&N&&L)U=requestAnimationFrame(ne)},{passive:!0});document.addEventListener("visibilitychange",()=>{if(N=!document.hidden,!N&&U)cancelAnimationFrame(U),U=0;if(q=0,N)O()});W.addEventListener("change",()=>{if(W.matches)ve();O()});O();})();
 </script>
 </body>
 </html>

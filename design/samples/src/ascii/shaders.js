@@ -20,15 +20,6 @@ import { FILLS, GLYPHS } from './atlas.js';
 
 const NG = GLYPHS.length;
 
-// the blank sheet's curl, worked out once
-const SWEEP = 2.5; // radians the far edge rolls through
-const MID = SWEEP / 2;
-// the arc runs from straight down (from its centre) back and up; turn it so its
-// middle points up, the way the arc function wants it
-const BETA = Math.atan2(-Math.cos(MID), -Math.sin(MID));
-const ROT = Math.PI / 2 - BETA;
-const f = (x) => x.toFixed(6);
-
 export const VERT = `#version 300 es
 void main() {
 	vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
@@ -50,9 +41,8 @@ uniform float uElev;      // and its height, as an angle
 uniform mat3 uObj;        // world -> object (the part's turn and tilt)
 uniform vec3 uT;          // the part's centre, world
 uniform vec3 uL;          // the key light, world, towards the light
-uniform int uKind;        // 0 a drawer, 1 a sheet
+uniform int uKind;        // 0 a drawer, 1 a book
 uniform vec3 uSize;       // half extents
-uniform float uOut;       // how far a drawer's tray is pulled out, world units
 uniform float uR;         // bounding sphere radius
 uniform float uBright;    // 0..1: the shading resolving as the part settles
 uniform float uAccent;    // 0..1: lit in the accent (the open drawer)
@@ -72,45 +62,27 @@ float sdBox(vec3 p, vec3 b, float r) {
 	return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
 }
 
-// A drawer: a sleeve, open at the front, and a tray in it, open at the top.
-// Shut, the tray's front sits a little back in the sleeve's frame; pulled, the
-// tray slides out towards you (uOut) and you can see into it.
+// A drawer: a plain block, its edges barely eased.
 float drawer(vec3 p) {
-	vec3 s = uSize;
-	float t = 0.05;
-	float sleeve = max(sdBox(p, s, 0.008), -sdBox(p - vec3(0.0, 0.0, t), s - vec3(t, t, 0.0), 0.0));
-	vec3 ts = vec3(s.x - t - 0.012, s.y - t - 0.012, s.z - t * 0.5 - 0.02);
-	vec3 q = p - vec3(0.0, 0.0, t * 0.5 - 0.02 + uOut);
-	float tray = sdBox(q, ts, 0.006);
-	float cav = sdBox(q - vec3(0.0, t, 0.0), vec3(ts.x - t * 0.8, ts.y, ts.z - t * 0.8), 0.0);
-	return min(sleeve, max(tray, -cav));
+	return sdBox(p, uSize, 0.01);
 }
 
-float sdArc(vec2 p, vec2 sc, float ra) {
-	p.x = abs(p.x);
-	return (sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra);
-}
-
-// A blank sheet lying flat, its far edge rolling up and over.
-float sheet(vec3 p) {
-	float th = 0.014;
-	float rc = uSize.y;
-	float zb = -uSize.z + rc * 0.9;
-	float zf = uSize.z;
-	vec2 q = vec2(p.z, p.y + rc * 0.85);
-	float dSeg = length(vec2(max(abs(q.x - (zb + zf) * 0.5) - (zf - zb) * 0.5, 0.0), q.y));
-	vec2 c = q - vec2(zb, rc);
-	float cr = ${f(Math.cos(ROT))}, sr = ${f(Math.sin(ROT))};
-	c = vec2(cr * c.x - sr * c.y, sr * c.x + cr * c.y);
-	float dArc = sdArc(c, vec2(${f(Math.sin(MID))}, ${f(Math.cos(MID))}), rc);
-	float d2 = min(dSeg, dArc) - th;
-	vec2 w = vec2(d2, abs(p.x) - uSize.x);
-	return min(max(w.x, w.y), 0.0) + length(max(w, 0.0));
+// An open book, its pages blank: two stacks of pages rising from the spine
+// in a shallow V.
+float book(vec3 p) {
+	vec3 s = uSize; // x: a page's half width, y: how far each side rises (radians), z: half depth
+	vec3 q = p;
+	q.x = abs(q.x);
+	q.y += 0.08;
+	float c = cos(s.y);
+	float sn = sin(s.y);
+	q.xy = vec2(c * q.x + sn * q.y, -sn * q.x + c * q.y);
+	return sdBox(q - vec3(s.x + 0.01, 0.0, 0.0), vec3(s.x, 0.035, s.z), 0.012);
 }
 
 float map(vec3 pw) {
 	vec3 p = uObj * (pw - uT);
-	return uKind == 0 ? drawer(p) : sheet(p);
+	return uKind == 0 ? drawer(p) : book(p);
 }
 
 vec2 sphere(vec3 o, vec3 d) {
@@ -163,13 +135,14 @@ float shade(vec2 px, out vec3 n) {
 	vec3 p = ro + rd * t;
 	n = normalAt(p);
 	float dif = max(dot(n, uL), 0.0);
-	float sh = dif > 0.001 ? shadow(p + n * 0.004, uL) : 0.0;
+	// a block cannot shadow itself; the book's pages can
+	float sh = dif < 0.001 ? 0.0 : uKind == 0 ? 1.0 : shadow(p + n * 0.004, uL);
 	float ao = clamp(0.35 + 11.0 * map(p + n * 0.06), 0.0, 1.0);
 	vec3 hv = normalize(uL - rd);
 	float spe = pow(max(dot(n, hv), 0.0), 60.0);
 	// a weak fill from the right keeps the far faces drawn, only sparser
 	float fill = max(dot(n, normalize(vec3(0.8, 0.3, 0.5))), 0.0);
-	float l = (0.06 + 0.22 * fill) * ao + sh * (0.72 * dif * ao + 0.16 * spe);
+	float l = (0.04 + 0.16 * fill) * ao + sh * (0.56 * dif * ao + 0.2 * spe);
 	return clamp(l, 0.0, 1.0) * uBright;
 }
 
@@ -193,8 +166,7 @@ void main() {
 		float l = shade(base + uCellPx * o, nn[k]);
 		s[k] = l;
 		if (l >= 0.0) {
-			// the far faces never go quite blank: the form keeps its outline
-			sum += max(l, 0.09 * uBright);
+			sum += l;
 			hits += 1.0;
 		}
 	}
@@ -205,11 +177,14 @@ void main() {
 	vec3 n0 = vec3(0.0);
 	for (int k = 5; k >= 0; k--) if (s[k] >= 0.0) n0 = nn[k];
 	float g[6];
-	bool fold = false;
+	float on = 0.0;
 	for (int k = 0; k < 6; k++) {
 		g[k] = s[k] >= 0.0 && dot(nn[k], n0) > 0.82 ? 1.0 : 0.0;
-		if (s[k] >= 0.0 && g[k] < 0.5) fold = true;
+		on += g[k];
 	}
+	// a fold only where it truly crosses the cell (two samples or more either
+	// side); one stray sample over an edge stays part of the face
+	bool fold = on > 1.5 && hits - on > 1.5;
 
 	int best = 0;
 	float bestD = 1e9;
@@ -221,15 +196,22 @@ void main() {
 		if (abs(gy) > 1.6 * abs(gx)) best = ${GLYPHS.indexOf('_')};
 		else if (abs(gx) > 1.6 * abs(gy)) best = ${GLYPHS.indexOf('|')};
 		else best = gx * gy > 0.0 ? ${GLYPHS.indexOf('\\')} : ${GLYPHS.indexOf('/')};
-	} else if (hits > 3.5) {
-		// the form fills the cell: a fill by its light (a missed corner counts
-		// dark), dithered on the page's own grid only close to a step, so a face
-		// stays even and a face changing light changes a few characters at a time
-		ivec2 q = ivec2(gl_FragCoord.xy) + uGridOff;
-		int bi = (q.x & 1) + ((q.y & 1) << 1) + (((q.x >> 1) & 1) << 2) + (((q.y >> 1) & 1) << 3);
-		float bayer = float(int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)[bi]) / 16.0;
-		float level = pow(sum / 6.0, uGamma) * float(NF - 1) + 0.5 + (bayer - 0.47) * 0.36;
-		best = int(clamp(floor(level), 1.0, float(NF - 1)));
+	} else if (hits > 3.5 || uBright < 0.55) {
+		// the form fills the cell (or is still faint): a fill by its light (a
+		// missed corner counts dark), dithered with a fixed noise on the page's
+		// own grid only close to a step, so a face stays even and a face
+		// changing light changes a few characters at a time
+		vec2 q = vec2(ivec2(gl_FragCoord.xy) + uGridOff);
+		float noise = fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715))));
+		float level = pow(sum / 6.0, uGamma) * float(NF - 1) + 0.5 + (noise - 0.5) * 0.4;
+		best = int(clamp(floor(level), 0.0, float(NF - 1)));
+	} else if (hits < 2.5 && s[4] < 0.0 && s[5] < 0.0) {
+		// a sliver along the underside of a form: the fill above already ends
+		// it; a tick here only frays the edge
+		discard;
+	} else if (s[0] < 0.0 == s[2] < 0.0 && s[2] < 0.0 == s[4] < 0.0 && s[1] < 0.0 == s[3] < 0.0 && s[3] < 0.0 == s[5] < 0.0) {
+		// half the cell, split down the middle: an upright edge
+		best = ${GLYPHS.indexOf('|')};
 	} else {
 		// its outline crosses the cell: the mark shaped like what it covers
 		vec4 ca = vec4(step(0.0, s[0]), step(0.0, s[1]), step(0.0, s[2]), step(0.0, s[3]));

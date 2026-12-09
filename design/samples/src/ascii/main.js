@@ -25,17 +25,17 @@ const D = 9; // the camera's distance from a part, world units
 const MARGIN = 0.4; // the canvas reaches this many windows above and below
 const RISE = 0.34; // how far a part rises as it settles, world units
 const SETTLE_TURN = 0.6; // and how far it turns
-const PULL = 0.22; // how far an open drawer comes towards you
-const OUT = 1.15; // and how far its tray slides out, as a share of its depth
+const PULL = 0.9; // how far an open drawer comes towards you
 const YAW = -0.24; // the turn every part rests at
 const ELEV = 0.5; // the camera's height, as an angle, for a part mid-screen
 
-// half extents (for the sheet, y is its curl's radius) and how big the shape
-// is on screen at rest, in world units, for fitting it to the slot
+// half extents; for the book, a page's half width, how far each side rises
+// (radians) and half its depth. A project is a deep drawer, a job a shallow
+// one, the writing an open book with blank pages.
 const SHAPES = {
-	drawer: { kind: 0, size: [0.86, 0.27, 0.46], spanW: 2.0, spanH: 0.86 },
-	plaque: { kind: 0, size: [0.86, 0.18, 0.42], spanW: 1.95, spanH: 0.7 },
-	sheet: { kind: 1, size: [0.74, 0.2, 0.6], spanW: 1.85, spanH: 0.86 },
+	drawer: { kind: 0, size: [0.86, 0.27, 0.46] },
+	plaque: { kind: 0, size: [0.86, 0.18, 0.42] },
+	book: { kind: 1, size: [0.5, 0.32, 0.5] },
 };
 
 const items = [...document.querySelectorAll('.item')].map((li, i) => {
@@ -48,9 +48,8 @@ const items = [...document.querySelectorAll('.item')].map((li, i) => {
 		det: li.querySelector('.det'),
 		slot: li.querySelector('.slot'),
 		kind: shape.kind,
-		shape,
 		size: Float32Array.from(s),
-		r: Math.hypot(s[0], s[1] * (shape.kind === 1 ? 2.2 : 1), s[2] * (shape.kind === 0 ? 1 + OUT : 1)) + 0.06,
+		r: (shape.kind === 1 ? Math.hypot(s[0] * 2 + 0.1, 0.3, s[2] + 0.04) : Math.hypot(s[0], s[1], s[2])) + 0.06,
 		// each part rests a little differently, as if set down by hand
 		twist: [0.05, -0.04, 0.02, -0.03, 0.04, -0.05, 0.03, -0.02, 0.05][i % 9],
 		x: 0,
@@ -68,7 +67,7 @@ items.forEach((it) => (it.li.dataset.i = String(it.i)));
 
 const renderer = createRenderer(
 	canvas,
-	{ ink: '#dcd6c9', low: '#4f4b43', accent: '#e2a05a' },
+	{ ink: '#c4beb1', low: '#4a463f', accent: '#e2a05a' },
 	items.length,
 );
 if (!renderer) document.documentElement.classList.add('no-gl');
@@ -109,7 +108,7 @@ const v = {
 	obj: new Float32Array(9),
 	tx: 0, ty: 0, tz: 0,
 	lx: 0, ly: 0, lz: 0,
-	kind: 0, size: null, r: 1, out: 0,
+	kind: 0, size: null, r: 1,
 	bright: 1, accent: 0, gamma: 1, gx: 0, gy: 0,
 	bx0: 0, by0: 0, bx1: 0, by1: 0,
 };
@@ -163,6 +162,21 @@ for (const it of items) {
 	it.btn.addEventListener('blur', () => peek === it.i && setPeek(-1));
 }
 
+// the section in view is marked in the links (they stay in view on a wide
+// screen); its top is measured with the slots, compared as you scroll
+const jumps = [...document.querySelectorAll('.jump a')];
+const sections = jumps.map((a) => document.querySelector(a.getAttribute('href')));
+const sectionTop = new Float32Array(sections.length);
+let current = -2;
+function spy(sy, vh) {
+	let i = -1;
+	for (let k = 0; k < sections.length; k++) if (sectionTop[k] <= sy + vh * 0.36) i = k;
+	if (sy + vh >= document.documentElement.scrollHeight - 4) i = sections.length - 1;
+	if (i === current) return;
+	current = i;
+	jumps.forEach((a, k) => (k === i ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+}
+
 // ---- the light follows the pointer -------------------------------------------
 
 addEventListener(
@@ -202,6 +216,7 @@ function measure() {
 		it.h = b.height;
 	}
 	geo.row = items[0].btn.getBoundingClientRect().height;
+	sections.forEach((el, k) => (sectionTop[k] = el.getBoundingClientRect().top + sy));
 	dirty = true;
 }
 
@@ -240,8 +255,9 @@ function resize() {
 	renderer.resize(W, H, geo.cw, geo.ch);
 	canvas.style.width = `${W / dpr}px`;
 	canvas.style.height = `${H / dpr}px`;
-	// the biggest part that fits every slot, with air above and below
-	geo.pxu = Math.min((it0.w * 0.88) / 1.9, (geo.row * 0.66) / 0.9);
+	// a drawer at rest is about 1.9 wide and 0.92 tall on screen, in world
+	// units: as big as fits the slot, with air above and below
+	geo.pxu = Math.min((it0.w * 0.8) / 1.9, (geo.row * 0.6) / 0.92);
 	place(scrollY, true);
 	wake();
 }
@@ -304,6 +320,7 @@ function frame(now) {
 	if (sy !== lastSy) {
 		moved = true;
 		lastSy = sy;
+		spy(sy, vh);
 	}
 
 	// the light: towards the pointer; on a touch screen left alone, a slow drift
@@ -328,7 +345,7 @@ function frame(now) {
 		if (!still && now < it.born) {
 			to = 0;
 			busy = true;
-		} else if (!still) to = clamp((vh * 0.98 - cy) / (vh * 0.24), 0, 1);
+		} else if (!still) to = clamp((vh * 1.02 - cy) / (vh * 0.2), 0, 1);
 		if (still) {
 			it.p = to;
 			it.pv = 0;
@@ -341,9 +358,9 @@ function frame(now) {
 		} else if (spring(it, 'lift', 'lv', lt, 10, dt)) busy = true;
 	}
 
-	// the drift alone moves the light a fraction of a cell a frame: 20 frames a
+	// the drift alone moves the light a fraction of a cell a frame: 12 frames a
 	// second is plenty for it; anything you set moving gets every frame
-	if (dirty || moved || busy || (drifting && now - lastDraw > 50)) {
+	if (dirty || moved || busy || (drifting && now - lastDraw > 80)) {
 		draw(sy, vh);
 		lastDraw = now;
 		dirty = false;
@@ -367,8 +384,7 @@ function draw(sy, vh) {
 		const e = smooth(clamp(it.p, 0, 1));
 		const lift = clamp(it.lift, 0, 1.2);
 		const pxu = geo.pxu;
-		// the middle of its slot (which reaches down beside the details once
-		// open), on the canvas, css px
+		// the middle of its slot, level with its name, on the canvas, css px
 		const cxCss = it.x + it.w / 2 - geo.left;
 		const cyCss = it.y + it.h / 2 - geo.top;
 		const reach = it.r * pxu * 1.35 + 12;
@@ -377,21 +393,21 @@ function draw(sy, vh) {
 
 		// the camera rises for a part low on the screen, as your eye would
 		const onScreen = (it.y + it.h / 2 - sy) / vh;
-		let elev = still ? ELEV : ELEV + 0.26 * clamp(onScreen - 0.42, -0.55, 0.6);
+		// the open book lies square to you and is seen more from above, so
+		// its spine and the bow of its pages read
+		const book = it.kind === 1;
+		const up = book ? 0.3 : 0;
+		let elev = up + (still ? ELEV : ELEV + 0.26 * clamp(onScreen - 0.42, -0.55, 0.6));
 		const lf = Math.min(1, lift);
-		elev += (0.42 - elev) * lf;
-		const yaw = (YAW + it.twist + (1 - e) * SETTLE_TURN) * (1 - lf);
-		// the sheet lifts to face you; a drawer stays level
-		const tilt = it.kind === 1 ? -0.5 * lf : 0;
+		elev += (0.36 + up - elev) * lf;
+		const yaw = ((book ? 0 : YAW) + it.twist + (1 - e) * SETTLE_TURN) * (1 - lf);
 		const cyw = Math.cos(yaw);
 		const syw = Math.sin(yaw);
-		const cp = Math.cos(tilt);
-		const sp = Math.sin(tilt);
-		// world -> object: tilt back, then turn back (column-major)
+		// world -> object: turn back (column-major)
 		const o = v.obj;
-		o[0] = cyw; o[1] = sp * syw; o[2] = cp * syw;
-		o[3] = 0; o[4] = cp; o[5] = -sp;
-		o[6] = -syw; o[7] = sp * cyw; o[8] = cp * cyw;
+		o[0] = cyw; o[1] = 0; o[2] = syw;
+		o[3] = 0; o[4] = 1; o[5] = 0;
+		o[6] = -syw; o[7] = 0; o[8] = cyw;
 
 		v.tx = 0;
 		v.ty = -(1 - e) * RISE;
@@ -402,7 +418,6 @@ function draw(sy, vh) {
 		v.kind = it.kind;
 		v.size = it.size;
 		v.r = it.r;
-		v.out = it.kind === 0 ? lift * OUT * it.size[2] : 0;
 
 		// the light leans towards the pointer, seen from this part
 		let lx = -0.3;
@@ -419,7 +434,7 @@ function draw(sy, vh) {
 		v.ly = ly * ln;
 		v.lz = lz * ln;
 
-		v.bright = (0.08 + 0.92 * e) * (1 + 0.1 * Math.min(1, lift));
+		v.bright = 0.08 + 0.92 * e;
 		v.accent = open === it.i ? Math.min(1, lift * 1.4) : 0;
 
 		// its box: the bounding sphere, projected generously

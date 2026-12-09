@@ -15,10 +15,10 @@
 	--accent: #e2a05a;
 	--mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
 	/* the words, the gap, the slot each part stands in, one row's height */
-	--text: 25rem;
-	--gap: 56px;
-	--slot: 232px;
-	--row: 92px;
+	--text: 21rem;
+	--gap: 44px;
+	--slot: 264px;
+	--row: 128px;
 	--ease: cubic-bezier(.3, .7, .2, 1);
 	color-scheme: dark;
 }
@@ -61,15 +61,15 @@ a:hover { text-decoration-color: currentColor; }
 
 section { scroll-margin-top: 24px; }
 h2 {
-	margin: 76px 0 10px;
+	margin: 72px 0 6px;
 	font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
 	color: var(--faint);
 }
 .lede { color: var(--dim); max-width: 38ch; margin-bottom: 6px; }
 
-/* an item: its words on the left, the slot its part stands in on the right.
-   The slot spans the words and, once open, the details, so a drawer pulled
-   out stays beside what came out of it */
+/* an item: its words on the left, the slot its part stands in on the right,
+   level with its name. Pulled out, the part comes towards you where it is,
+   and the details open under the name */
 .item {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) var(--slot);
@@ -88,10 +88,16 @@ h2 {
 .row .meta { color: var(--faint); white-space: nowrap; }
 .item.peek .name { color: #f1ece2; }
 .item.open .name { color: var(--accent); }
-.row:focus-visible { outline-offset: -1px; }
+/* the row is tall (it spans the part); ring just the words so it never
+   crosses the details that open under them */
+.row:focus-visible { outline: none; }
+.row:focus-visible .name { outline: 1px solid var(--faint); outline-offset: 2px; }
 
 .det {
 	grid-area: 2 / 1;
+	/* the row centres the name beside the part; what opens starts right
+	   under the name, not under the whole row */
+	margin-top: calc((1.7em - var(--row)) / 2 + 4px);
 	display: grid; grid-template-rows: 0fr;
 	visibility: hidden;
 	transition: grid-template-rows .5s var(--ease), visibility 0s .5s;
@@ -105,9 +111,11 @@ h2 {
 .det .links a { color: var(--ink); display: inline-block; padding: 4px 0; }
 .ext { width: 7px; height: 7px; margin-left: 5px; vertical-align: 0; fill: none; stroke: currentColor; stroke-width: 1.2; }
 
-.slot { grid-column: 2; grid-row: 1 / 3; min-height: var(--row); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.slot { grid-column: 2; grid-row: 1; min-height: var(--row); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .no-gl .item { grid-template-columns: minmax(0, 1fr); }
 .no-gl .slot { display: none; }
+/* no parts to stand beside: the rows close up */
+:root.no-gl { --row: 56px; }
 
 #contact .mail { font-size: 1.08em; display: inline-block; padding: 6px 0; margin-top: 4px; }
 .socials { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 8px; }
@@ -115,17 +123,44 @@ h2 {
 .socials a:hover { color: var(--ink); }
 
 .sample {
-	position: fixed; left: 16px; bottom: 14px; z-index: 2;
-	font-size: 11px; line-height: 1; color: #4b4943; text-decoration: none; letter-spacing: .02em;
-	/* words scrolling under it pass behind, not through it */
-	background: var(--bg); padding: 4px 6px; margin: -4px -6px;
+	position: fixed; left: 16px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 3;
+	font-size: 11px; line-height: 1; color: rgb(220 214 201 / 0.3); text-decoration: none; letter-spacing: .02em;
 }
 .sample:hover { color: var(--dim); }
+/* one column: the words pass under the label, so the window's bottom edge
+   lets them go softly instead of crossing it */
+@media (max-width: 899px) {
+	body::after {
+		content: ""; position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none;
+		height: calc(64px + env(safe-area-inset-bottom));
+		background: linear-gradient(to top, var(--bg) calc(26px + env(safe-area-inset-bottom)), rgb(11 11 10 / 0));
+	}
+}
+
+/* a wide screen: the name and the sections stay at the left while the items
+   and their parts go by beside them */
+@media (min-width: 900px) {
+	.page {
+		display: grid;
+		grid-template-columns: 14rem calc(var(--text) + var(--gap) + var(--slot));
+		column-gap: clamp(48px, 6vw, 96px);
+		justify-content: center;
+		width: auto;
+		padding: 0 32px 0;
+	}
+	.who { position: sticky; top: 0; align-self: start; padding-top: max(72px, 17vh); }
+	main { padding: calc(max(72px, 17vh) + 3px) 0 max(140px, 24vh); }
+	main > section:first-child h2 { margin-top: 0; }
+	.jump { flex-direction: column; align-items: flex-start; gap: 0; margin-top: 34px; }
+	.jump a { padding: 3px 0 3px 14px; margin-left: -14px; position: relative; }
+	.jump a[aria-current="true"] { color: var(--ink); }
+	.jump a[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 50%; width: 6px; height: 1px; background: var(--accent); }
+}
 
 /* a phone: the words in a column, the parts in a narrow strip at their right;
    an item's name over its date, so long names keep one line */
 @media (max-width: 720px) {
-	:root { --gap: 10px; --slot: clamp(130px, 41vw, 176px); --row: 82px; }
+	:root { --gap: 10px; --slot: clamp(130px, 41vw, 176px); --row: 86px; }
 	body { font-size: 12.5px; }
 	.page { padding: 40px 14px 96px 22px; }
 	.jump { justify-content: space-between; gap: 0; margin-top: 14px; padding-right: 8px; }
@@ -133,10 +168,12 @@ h2 {
 	h2 { margin: 40px 0 4px; }
 	.row { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; line-height: 1.5; }
 	.row .meta { font-size: 11.5px; }
+	.det { margin-top: calc((3em - var(--row)) / 2 + 8px); }
 	.det .pad { padding-bottom: 20px; }
-	.det .links a { padding: 11px 0; }
-	.socials { gap: 0 22px; }
-	.socials a { padding: 11px 0; }
+	.det .links a { padding: 12px 0; }
+	.socials { display: grid; grid-template-columns: repeat(3, max-content); gap: 0 30px; }
+	.socials a { padding: 12px 0; }
+	#contact .mail { padding: 11px 0; margin-top: -1px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -193,7 +230,7 @@ h2 {
 		<h2 id="h-writing">Writing</h2>
 		<p class="lede">Notes on building, designing and shipping software.</p>
 		<ul>
-			<li class="item" data-shape="sheet">
+			<li class="item" data-shape="book">
 				<button class="row" id="b-soon" aria-expanded="false" aria-controls="d-soon"><span class="name">Coming soon</span></button>
 				<div class="det" id="d-soon" inert><div><div class="pad">
 					<p>The first posts are still being written. This page fills up once they are ready.</p>

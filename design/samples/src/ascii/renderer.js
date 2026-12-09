@@ -168,7 +168,6 @@ export function createRenderer(canvas, colors, maxParts) {
 		gl.uniform3f(u.uL, v.lx, v.ly, v.lz);
 		gl.uniform1i(u.uKind, v.kind);
 		gl.uniform3fv(u.uSize, v.size);
-		gl.uniform1f(u.uOut, v.out);
 		gl.uniform1f(u.uR, v.r);
 		gl.uniform1f(u.uBright, v.bright);
 		gl.uniform1f(u.uAccent, v.accent);
