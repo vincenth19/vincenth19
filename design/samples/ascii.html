@@ -10,20 +10,22 @@
 :root {
 	--bg: #0b0b0a;
 	--ink: #dcd6c9;
-	--dim: rgb(220 214 201 / 0.6);
-	--faint: rgb(220 214 201 / 0.36);
+	--dim: rgb(220 214 201 / 0.62);
+	--faint: rgb(220 214 201 / 0.38);
 	--accent: #e2a05a;
 	--mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
-	/* the words, the gap, the object */
-	--text: 30em;
-	--gap: 40px;
-	--obj: 400px;
-	--top: max(64px, 19vh);
+	/* the words, the gap, the slot each part stands in, one row's height */
+	--text: 25rem;
+	--gap: 56px;
+	--slot: 232px;
+	--row: 92px;
+	--ease: cubic-bezier(.3, .7, .2, 1);
 	color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 body {
+	position: relative;
 	margin: 0;
 	background: var(--bg);
 	color: var(--ink);
@@ -31,88 +33,85 @@ body {
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 }
-h1, h2, h3, p, ul, ol { margin: 0; padding: 0; font-size: inherit; font-weight: 400; }
+h1, h2, p, ul, ol { margin: 0; padding: 0; font-size: inherit; font-weight: 400; }
 ul, ol { list-style: none; }
 a { color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-decoration-thickness: 1px; text-underline-offset: 3px; transition: text-decoration-color .25s, color .25s; }
 a:hover { text-decoration-color: currentColor; }
 :focus-visible { outline: 1px solid var(--ink); outline-offset: 3px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.skip:focus { position: fixed; left: 16px; top: 14px; z-index: 3; width: auto; height: auto; clip-path: none; }
+.skip:focus { position: fixed; left: 16px; top: 14px; z-index: 3; width: auto; height: auto; clip-path: none; background: var(--bg); padding: 4px 6px; }
 
-/* the words on the left, the object beside them; the object's parts are set
-   at the height of the words they stand for */
+/* the parts are drawn on one canvas behind the words: a band of the page a
+   little taller than the window, moved along as you scroll */
+.layer { position: absolute; inset: 0; overflow: hidden; overflow: clip; pointer-events: none; z-index: 0; }
+#gl { position: absolute; left: 0; top: 0; display: block; will-change: transform; }
+
 .page {
-	position: relative;
-	display: grid;
-	grid-template-columns: minmax(0, var(--text)) var(--obj);
-	grid-template-rows: auto auto 1fr;
-	column-gap: var(--gap);
-	justify-content: center;
-	min-height: 100vh; min-height: 100svh;
-	padding: var(--top) 24px 72px;
+	position: relative; z-index: 1;
+	width: min(100%, calc(var(--text) + var(--gap) + var(--slot) + 48px));
+	margin: 0 auto;
+	padding: max(72px, 15vh) 24px 120px;
 }
-.who, .tabs-nav, .body { grid-column: 1; position: relative; z-index: 1; }
-.stage {
-	grid-column: 2; grid-row: 1 / -1;
-	position: relative;
-	margin: calc(-1 * var(--top)) 0 -72px;
-}
-#gl {
-	position: absolute; inset: 0;
-	display: block; width: 100%; height: 100%;
-	touch-action: pan-y; cursor: grab;
-	-webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
-}
-#gl.dragging { cursor: grabbing; }
-.no-gl .page { grid-template-columns: minmax(0, var(--text)); }
-.no-gl .stage { display: none; }
 
 .who h1 { font-size: 1.08em; letter-spacing: .01em; }
-.who p { color: var(--dim); }
+.who .line { color: var(--dim); }
+.jump { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 26px; }
+.jump a { color: var(--faint); text-decoration: none; padding: 6px 0; }
+.jump a:hover { color: var(--ink); }
 
-.tabs { display: flex; gap: 22px; margin-top: 44px; }
-.tabs button {
-	appearance: none; background: none; border: 0; margin: 0; padding: 6px 0; position: relative;
-	font: inherit; color: var(--faint); cursor: pointer; transition: color .25s;
+section { scroll-margin-top: 24px; }
+h2 {
+	margin: 76px 0 10px;
+	font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+	color: var(--faint);
+}
+.lede { color: var(--dim); max-width: 38ch; margin-bottom: 6px; }
+
+/* an item: its words on the left, the slot its part stands in on the right.
+   The slot spans the words and, once open, the details, so a drawer pulled
+   out stays beside what came out of it */
+.item {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--slot);
+	grid-template-rows: auto auto;
+	column-gap: var(--gap);
+}
+.row {
+	grid-area: 1 / 1;
+	appearance: none; background: none; border: 0; margin: 0; padding: 0;
+	font: inherit; color: inherit; text-align: left; cursor: pointer;
+	min-height: var(--row); width: 100%;
+	display: flex; align-items: center; justify-content: space-between; gap: 16px;
 	-webkit-tap-highlight-color: transparent;
 }
-.tabs button:hover { color: var(--dim); }
-.tabs button[aria-selected="true"] { color: var(--ink); }
-.tabs button[aria-selected="true"]::after {
-	content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 1px; background: var(--accent); opacity: .8;
+.row .name { transition: color .3s; }
+.row .meta { color: var(--faint); white-space: nowrap; }
+.item.peek .name { color: #f1ece2; }
+.item.open .name { color: var(--accent); }
+.row:focus-visible { outline-offset: -1px; }
+
+.det {
+	grid-area: 2 / 1;
+	display: grid; grid-template-rows: 0fr;
+	visibility: hidden;
+	transition: grid-template-rows .5s var(--ease), visibility 0s .5s;
 }
+.det > div { min-height: 0; overflow: hidden; }
+.det .pad { padding: 0 0 26px; color: var(--dim); opacity: 0; transform: translateY(-4px); transition: opacity .3s, transform .5s var(--ease); }
+.item.open .det { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows .5s var(--ease), visibility 0s; }
+.item.open .det .pad { opacity: 1; transform: none; transition: opacity .45s .12s, transform .5s var(--ease); }
+.det .role { color: var(--ink); }
+.det .links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 6px; }
+.det .links a { color: var(--ink); display: inline-block; padding: 4px 0; }
+.ext { width: 7px; height: 7px; margin-left: 5px; vertical-align: 0; fill: none; stroke: currentColor; stroke-width: 1.2; }
 
-/* every panel is laid out at once, in one cell, so the object can be fitted
-   to any of them; only the chosen one is seen */
-.panels { display: grid; margin-top: 32px; }
-.panel { grid-area: 1 / 1; align-self: start; visibility: hidden; opacity: 0; transition: opacity .18s, visibility 0s .18s; }
-.panel.on { visibility: visible; opacity: 1; transition: opacity .5s .16s, visibility 0s; }
+.slot { grid-column: 2; grid-row: 1 / 3; min-height: var(--row); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.no-gl .item { grid-template-columns: minmax(0, 1fr); }
+.no-gl .slot { display: none; }
 
-.lede { color: var(--dim); max-width: 40ch; }
-
-.work { display: grid; gap: 30px; }
-.work h3 { display: flex; justify-content: space-between; gap: 16px; }
-.work .yr { color: var(--faint); }
-.work p { color: var(--dim); }
-.links { display: flex; flex-wrap: wrap; gap: 2px 18px; }
-.links a { color: var(--dim); }
-.links a:hover { color: var(--ink); }
-.ext { width: 7px; height: 7px; margin-left: 4px; vertical-align: 0; fill: none; stroke: currentColor; stroke-width: 1.2; }
-.work .name, .jobs .role { transition: color .25s; }
-.work li.on .name, .jobs li.on .role { color: var(--accent); }
-
-.jobs { display: grid; gap: 14px; margin-top: 24px; }
-.jobs li { display: grid; grid-template-columns: 10ch 1fr; column-gap: 14px; }
-.jobs .when { color: var(--faint); }
-.jobs .org { display: block; color: var(--dim); }
-
-.soon { margin-top: 24px; }
-.soon h3 { color: var(--faint); }
-.soon p { color: var(--dim); max-width: 40ch; }
-
-.mail { font-size: 1.08em; }
-.socials { display: grid; grid-template-columns: repeat(3, max-content); gap: 6px 24px; margin-top: 20px; }
-.socials a { color: var(--dim); }
+#contact .mail { font-size: 1.08em; display: inline-block; padding: 6px 0; margin-top: 4px; }
+.socials { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 8px; }
+.socials a { color: var(--dim); display: inline-block; padding: 6px 0; }
 .socials a:hover { color: var(--ink); }
 
 .sample {
@@ -123,347 +122,340 @@ a:hover { text-decoration-color: currentColor; }
 }
 .sample:hover { color: var(--dim); }
 
-/* narrow screens: the name and the sections across the top, then the words
-   with the object in a strip at their right */
-@media (max-width: 820px), (max-aspect-ratio: 1/1) {
-	:root { --top: 28px; }
+/* a phone: the words in a column, the parts in a narrow strip at their right;
+   an item's name over its date, so long names keep one line */
+@media (max-width: 720px) {
+	:root { --gap: 10px; --slot: clamp(124px, 38vw, 168px); --row: 74px; }
 	body { font-size: 12.5px; }
-	.page {
-		grid-template-columns: minmax(0, 1fr) clamp(118px, 34vw, 300px);
-		grid-template-rows: auto auto 1fr;
-		column-gap: 10px;
-		justify-content: stretch;
-		padding: var(--top) 14px 56px 20px;
-	}
-	.who, .tabs-nav { grid-column: 1 / -1; }
-	.stage { grid-row: 3; margin: -12px 0 -56px; }
-	.tabs { margin-top: 22px; justify-content: space-between; gap: 0; padding-right: 6px; }
-	.tabs button { padding: 11px 0; }
-	.panels { margin-top: 18px; }
-	.work { gap: 26px; }
-	.jobs { gap: 16px; margin-top: 20px; }
-	.jobs li { display: block; }
-	.jobs .when { display: block; }
-	.socials { grid-template-columns: repeat(2, max-content); gap: 8px 22px; }
+	.page { padding: 40px 14px 96px 22px; }
+	.jump { justify-content: space-between; gap: 0; margin-top: 14px; padding-right: 8px; }
+	.jump a { padding: 12px 0; }
+	h2 { margin: 40px 0 4px; }
+	.row { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; line-height: 1.5; }
+	.row .meta { font-size: 11.5px; }
+	.det .pad { padding-bottom: 20px; }
+	.det .links a { padding: 11px 0; }
+	.socials { gap: 0 22px; }
+	.socials a { padding: 11px 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.panel, .panel.on { transition: none; }
-	* { transition: none !important; }
+	html { scroll-behavior: auto; }
+	*, .det, .item.open .det, .det .pad, .item.open .det .pad { transition: none !important; }
 }
 </style>
 </head>
 <body>
 <a class="sr-only skip" href="#content">Skip to content</a>
+<div class="layer" aria-hidden="true"><canvas id="gl"></canvas></div>
 <div class="page">
 <header class="who">
 	<h1>Vincent Haryadi</h1>
-	<p>Build full-stack web and mobile apps.</p>
+	<p class="line">Build full-stack web and mobile apps.</p>
+	<nav class="jump" aria-label="Sections">
+		<a href="#projects">Projects</a>
+		<a href="#writing">Writing</a>
+		<a href="#resume">Resume</a>
+		<a href="#contact">Contact</a>
+	</nav>
 </header>
-<nav class="tabs-nav" aria-label="Sections">
-	<div class="tabs" role="tablist" aria-label="Sections">
-		<button role="tab" id="t-projects" aria-controls="p-projects" aria-selected="true" data-s="projects">Projects</button>
-		<button role="tab" id="t-writing" aria-controls="p-writing" aria-selected="false" tabindex="-1" data-s="writing">Writing</button>
-		<button role="tab" id="t-resume" aria-controls="p-resume" aria-selected="false" tabindex="-1" data-s="resume">Resume</button>
-		<button role="tab" id="t-contact" aria-controls="p-contact" aria-selected="false" tabindex="-1" data-s="contact">Contact</button>
-	</div>
-</nav>
-<main class="body" id="content">
-	<div class="panels">
-		<section class="panel on" id="p-projects" role="tabpanel" aria-labelledby="t-projects" tabindex="0">
-			<h2 class="sr-only">Projects</h2>
-			<ul class="work">
-				<li data-part="0">
-					<h3><span class="name">Super Space</span> <span class="yr">2026</span></h3>
+<main id="content">
+	<section id="projects" aria-labelledby="h-projects">
+		<h2 id="h-projects">Projects</h2>
+		<ul>
+			<li class="item" data-shape="drawer">
+				<button class="row" id="b-superspace" aria-expanded="false" aria-controls="d-superspace"><span class="name">Super Space</span><span class="meta">2026</span></button>
+				<div class="det" id="d-superspace" inert><div><div class="pad">
 					<p>Spotlight for Omarchy that gets what you mean.</p>
-					<div class="links"><a href="https://github.com/vincenth19/omarchy-super-space">View on GitHub<svg class="ext" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg></a></div>
-				</li>
-				<li data-part="1">
-					<h3><span class="name">Basilica</span></h3>
+					<p class="links"><a href="https://github.com/vincenth19/omarchy-super-space">View on GitHub<svg class="ext" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg></a></p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+			<li class="item" data-shape="drawer">
+				<button class="row" id="b-basilica" aria-expanded="false" aria-controls="d-basilica"><span class="name">Basilica</span></button>
+				<div class="det" id="d-basilica" inert><div><div class="pad">
 					<p>A theme for the Omarchy desktop.</p>
-				</li>
-				<li data-part="2">
-					<h3><span class="name">CovidTracker</span> <span class="yr">2021</span></h3>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+			<li class="item" data-shape="drawer">
+				<button class="row" id="b-covidtracker" aria-expanded="false" aria-controls="d-covidtracker"><span class="name">CovidTracker</span><span class="meta">2021</span></button>
+				<div class="det" id="d-covidtracker" inert><div><div class="pad">
 					<p>COVID-19 numbers for Indonesia, made readable.</p>
-					<div class="links"><a href="https://covidtracker.pages.dev">Visit the site<svg class="ext" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg></a><a href="https://github.com/vincenth19/covidtracker">Source<svg class="ext" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg></a></div>
-				</li>
-			</ul>
-		</section>
-		<section class="panel" id="p-writing" role="tabpanel" aria-labelledby="t-writing" tabindex="0">
-			<h2 class="sr-only">Writing</h2>
-			<p class="lede">Notes on building, designing and shipping software.</p>
-			<div class="soon">
-				<h3>Coming soon</h3>
-				<p>The first posts are still being written. This page fills up once they are ready.</p>
-			</div>
-		</section>
-		<section class="panel" id="p-resume" role="tabpanel" aria-labelledby="t-resume" tabindex="0">
-			<h2 class="sr-only">Resume</h2>
-			<p class="lede">Building for web and mobile since 2020, from design to deploy.</p>
-			<ol class="jobs">
-				<li data-part="0"><span class="when">2024 – now</span><span><span class="role">Software Engineer</span><span class="org">Universal Edge AI · Brisbane, AU</span></span></li>
-				<li data-part="1"><span class="when">2023</span><span><span class="role">Front-end Developer Lead</span><span class="org">IFG Life · Indonesia</span></span></li>
-				<li data-part="2"><span class="when">2022</span><span><span class="role">Project Manager</span><span class="org">Moduit Digital Indonesia</span></span></li>
-				<li data-part="3"><span class="when">2021 – 22</span><span><span class="role">Software Engineer</span><span class="org">Aigens Technology · Hong Kong / Indonesia</span></span></li>
-				<li data-part="4"><span class="when">2020 – 21</span><span><span class="role">Software Engineer</span><span class="org">Dell Technologies · Malaysia</span></span></li>
-			</ol>
-		</section>
-		<section class="panel" id="p-contact" role="tabpanel" aria-labelledby="t-contact" tabindex="0">
-			<h2 class="sr-only">Contact</h2>
-			<a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a>
-			<ul class="socials">
-				<li><a href="https://github.com/vincenth19">GitHub</a></li>
-				<li><a href="https://www.linkedin.com/in/vincenth19/">LinkedIn</a></li>
-				<li><a href="https://x.com/vincenth19_">X</a></li>
-				<li><a href="https://www.tiktok.com/@vincent.sprint">TikTok</a></li>
-				<li><a href="https://www.instagram.com/vincent.sprint/">Instagram</a></li>
-				<li><a href="https://www.youtube.com/@vincent.sprint">YouTube</a></li>
-			</ul>
-		</section>
-	</div>
+					<p class="links"><a href="https://covidtracker.pages.dev">Visit the site<svg class="ext" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg></a><a href="https://github.com/vincenth19/covidtracker">Source<svg class="ext" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5l5-5M2.5 1.5h4v4"/></svg></a></p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+		</ul>
+	</section>
+
+	<section id="writing" aria-labelledby="h-writing">
+		<h2 id="h-writing">Writing</h2>
+		<p class="lede">Notes on building, designing and shipping software.</p>
+		<ul>
+			<li class="item" data-shape="sheet">
+				<button class="row" id="b-soon" aria-expanded="false" aria-controls="d-soon"><span class="name">Coming soon</span></button>
+				<div class="det" id="d-soon" inert><div><div class="pad">
+					<p>The first posts are still being written. This page fills up once they are ready.</p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+		</ul>
+	</section>
+
+	<section id="resume" aria-labelledby="h-resume">
+		<h2 id="h-resume">Resume</h2>
+		<p class="lede">Building for web and mobile since 2020, from design to deploy.</p>
+		<ol>
+			<li class="item" data-shape="plaque">
+				<button class="row" id="b-uea" aria-expanded="false" aria-controls="d-uea"><span class="name">Universal Edge AI</span><span class="meta">2024 – now</span></button>
+				<div class="det" id="d-uea" inert><div><div class="pad">
+					<p class="role">Software Engineer</p>
+					<p>Brisbane, AU</p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+			<li class="item" data-shape="plaque">
+				<button class="row" id="b-ifg" aria-expanded="false" aria-controls="d-ifg"><span class="name">IFG Life</span><span class="meta">2023</span></button>
+				<div class="det" id="d-ifg" inert><div><div class="pad">
+					<p class="role">Front-end Developer Lead</p>
+					<p>Indonesia</p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+			<li class="item" data-shape="plaque">
+				<button class="row" id="b-moduit" aria-expanded="false" aria-controls="d-moduit"><span class="name">Moduit Digital Indonesia</span><span class="meta">2022</span></button>
+				<div class="det" id="d-moduit" inert><div><div class="pad">
+					<p class="role">Project Manager</p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+			<li class="item" data-shape="plaque">
+				<button class="row" id="b-aigens" aria-expanded="false" aria-controls="d-aigens"><span class="name">Aigens Technology</span><span class="meta">2021 – 22</span></button>
+				<div class="det" id="d-aigens" inert><div><div class="pad">
+					<p class="role">Software Engineer</p>
+					<p>Hong Kong / Indonesia</p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+			<li class="item" data-shape="plaque">
+				<button class="row" id="b-dell" aria-expanded="false" aria-controls="d-dell"><span class="name">Dell Technologies</span><span class="meta">2020 – 21</span></button>
+				<div class="det" id="d-dell" inert><div><div class="pad">
+					<p class="role">Software Engineer</p>
+					<p>Malaysia</p>
+				</div></div></div>
+				<span class="slot" aria-hidden="true"></span>
+			</li>
+		</ol>
+	</section>
+
+	<section id="contact" aria-labelledby="h-contact">
+		<h2 id="h-contact">Contact</h2>
+		<a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a>
+		<ul class="socials">
+			<li><a href="https://github.com/vincenth19">GitHub</a></li>
+			<li><a href="https://www.linkedin.com/in/vincenth19/">LinkedIn</a></li>
+			<li><a href="https://x.com/vincenth19_">X</a></li>
+			<li><a href="https://www.tiktok.com/@vincent.sprint">TikTok</a></li>
+			<li><a href="https://www.instagram.com/vincent.sprint/">Instagram</a></li>
+			<li><a href="https://www.youtube.com/@vincent.sprint">YouTube</a></li>
+		</ul>
+	</section>
 </main>
-<div class="stage">
-	<canvas id="gl" role="img" aria-label="Three slabs, one beside each project, drawn in characters. Drag to turn it to the next section."></canvas>
-</div>
 </div>
 <a class="sample" href="./index.html">Sample 3 · ASCII</a>
-<script>(()=>{var Y=24;function we(t,o,e,n){let u=Math.sin(n),m=Math.cos(n);return(t*(24-o*m)+e*o*u)/(e*m+t*u)}var N=[" ",".",":","-","=","+","*","#","@"];function be(t,o){let e=document.createElement("canvas");e.width=t*N.length,e.height=o;let n=e.getContext("2d",{willReadFrequently:!0});n.fillStyle="#000",n.fillRect(0,0,e.width,e.height),n.fillStyle="#fff";let u=Math.max(5,Math.round(o*0.84));n.font=`${u}px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace`,n.textAlign="center",n.textBaseline="middle";for(let f=1;f<N.length;f++)n.fillText(N[f],f*t+t/2,o/2+u*0.04);let m=n.getImageData(0,0,e.width,o).data,p=N.map((f,l)=>{let s=0;for(let a=0;a<o;a++)for(let y=l*t;y<(l+1)*t;y++)s+=m[(a*e.width+y)*4];return s/(t*o*255)}),v=N.map((f,l)=>l).sort((f,l)=>p[f]-p[l]),x=p[v[v.length-1]],E=new Int32Array(48);for(let f=0;f<48;f++){let l=(f/47)**1.35*x,s=0,a=1/0;for(let y of v){let M=Math.abs(p[y]-l);if(M<a)a=M,s=y}E[f]=s}return{canvas:e,lut:E}}var Ee=`#version 300 es
+<script>(()=>{var Y=[" ",".",",",":",";","'","`","-","_","=","+","*","#","|","/","\\","(",")","^",'"',"~"];function ae(t,o){let n=Y.length,e=document.createElement("canvas");e.width=t*n,e.height=o;let c=e.getContext("2d",{willReadFrequently:!0});c.fillStyle="#000",c.fillRect(0,0,e.width,e.height),c.fillStyle="#fff";let h=Math.max(5,Math.round(o*0.86));c.font=`${h}px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace`,c.textAlign="center",c.textBaseline="middle";for(let u=1;u<n;u++)c.fillText(Y[u],u*t+t/2,o/2+h*0.04);let a=c.getImageData(0,0,e.width,o).data,f=new Float32Array(n*8),s=0;for(let u=0;u<n;u++)for(let m=0;m<3;m++){let b=Math.round(m*o/3),v=Math.round((m+1)*o/3);for(let p=0;p<2;p++){let S=u*t+Math.round(p*t/2),_=u*t+Math.round((p+1)*t/2),w=0;for(let g=b;g<v;g++)for(let k=S;k<_;k++)w+=a[(g*e.width+k)*4];let A=w/(Math.max(1,(_-S)*(v-b))*255);if(f[u*8+m*2+p]=A,A>s)s=A}}for(let u=0;u<f.length;u++)f[u]/=s||1;return{canvas:e,vec:f,count:n}}var ge=Y.length,Re=2.5,j=Re/2,Me=Math.atan2(-Math.cos(j),-Math.sin(j)),ie=Math.PI/2-Me,V=(t)=>t.toFixed(6),ce=`#version 300 es
 void main() {
 	vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
 	gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`,ge=`#version 300 es
+}`,se=`#version 300 es
 precision highp float;
+precision highp int;
 
-uniform vec2 uCellPx;     // one cell, in device px
-uniform vec2 uCenter;     // where the world origin lands, device px (GL origin)
+#define NG ${ge}
+
+uniform vec2 uCellPx;     // one cell, device px
+uniform vec2 uCenter;     // where the camera looks, device px (GL origin)
 uniform float uFocal;     // focal length, device px
-uniform vec3 uCamPos;
-uniform mat3 uCam;        // columns: right, up, forward
-uniform mat3 uObj;        // world -> object (the turn)
-uniform vec4 uW;          // shape weights: projects, writing, resume, contact
-uniform float uDom;       // the dominant shape (0..3), whose parts carry ids
-uniform float uFocus;     // focused part of that shape, -1 none
-uniform float uLift;      // 0..1, how far the focused part has slid out
-uniform vec2 uSlide;      // object-space xz of "towards the words"
-uniform vec3 uPY;         // the three project slabs' heights
-uniform float uRY[5];     // the five steps' heights, newest first
-uniform float uWY;        // the sheet's height
-uniform float uCY;        // the ring's centre height
-uniform vec3 uPH;         // and their half heights, from their words' heights
-uniform float uRH[5];     // the steps' half heights, the same way
-uniform float uDepth;     // half the depth of a slab or a step
-uniform vec3 uBound;      // the object's bounding cylinder: radius, y from, y to
-uniform float uCurlRot;   // the sheet's curl: how its arc is turned
-uniform vec2 uCurlSC;     // and the sin, cos of half its sweep
+uniform float uD;         // the camera's distance
+uniform float uElev;      // and its height, as an angle
+uniform mat3 uObj;        // world -> object (the part's turn and tilt)
+uniform vec3 uT;          // the part's centre, world
+uniform vec3 uL;          // the key light, world, towards the light
+uniform int uKind;        // 0 a drawer, 1 a sheet
+uniform vec3 uSize;       // half extents
+uniform float uR;         // bounding sphere radius
+uniform float uBright;    // 0..1: the shading resolving as the part settles
+uniform float uAccent;    // 0..1: lit in the accent (the open drawer)
+uniform float uGamma;
+uniform float uContrast;
+uniform vec4 uGlyph[NG * 2];
 
 out vec4 outColor;
 
-mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+vec3 ro;
+vec3 camR;
+vec3 camU;
+vec3 camF;
 
 float sdBox(vec3 p, vec3 b, float r) {
 	vec3 q = abs(p) - b + r;
 	return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
 }
 
-// Projects: one slab per project, Super Space on top.
-vec2 slabs(vec3 p, float focus) {
-	vec2 res = vec2(1e9, 0.0);
-	for (int i = 0; i < 3; i++) {
-		float fi = float(i);
-		vec3 c = vec3(fi == 1.0 ? 0.05 : -0.03, uPY[i], fi == 1.0 ? -0.03 : 0.02);
-		vec3 q = p - c;
-		q.xz -= (focus == fi ? uLift * 0.26 : 0.0) * uSlide;
-		q.xz = rot(fi == 0.0 ? 0.07 : (fi == 1.0 ? -0.06 : 0.03)) * q.xz;
-		float d = sdBox(q, vec3(0.72, uPH[i], uDepth), 0.02);
-		if (d < res.x) res = vec2(d, fi);
-	}
-	return res;
+// A drawer: a body, a front panel that stands a little proud of it, and a
+// finger pull cut into the front.
+float drawer(vec3 p) {
+	vec3 s = uSize;
+	float body = sdBox(p - vec3(0.0, -0.012, -0.03), vec3(s.x - 0.045, s.y - 0.03, s.z - 0.03), 0.02);
+	float front = sdBox(p - vec3(0.0, 0.0, s.z - 0.045), vec3(s.x, s.y, 0.045), 0.018);
+	float d = min(body, front);
+	float pull = sdBox(p - vec3(0.0, s.y * 0.12, s.z), vec3(s.x * 0.24, max(0.026, s.y * 0.2), 0.035), 0.012);
+	return max(d, -pull);
 }
 
-// Writing: a blank sheet, its far end lifting and curling over.
-vec2 sheet(vec3 p) {
-	float th = 0.022;
-	vec3 q = p - vec3(0.07, uWY + th, 0.0); // centred: it spans x -0.78..0.78
-	vec2 s = q.xy;
-	float dSeg = length(vec2(max(abs(s.x + 0.3) - 0.55, 0.0), s.y));
-	float rc = 0.46;
-	vec2 c = s - vec2(0.25, rc);
-	c = rot(uCurlRot) * c;
-	c.x = abs(c.x);
-	float dArc = (uCurlSC.y * c.x > uCurlSC.x * c.y) ? length(c - uCurlSC * rc) : abs(length(c) - rc);
+float sdArc(vec2 p, vec2 sc, float ra) {
+	p.x = abs(p.x);
+	return (sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra);
+}
+
+// A blank sheet lying flat, its far edge rolling up and over.
+float sheet(vec3 p) {
+	float th = 0.014;
+	float rc = uSize.y;
+	float zb = -uSize.z + rc * 0.9;
+	float zf = uSize.z;
+	vec2 q = vec2(p.z, p.y + rc * 0.85);
+	float dSeg = length(vec2(max(abs(q.x - (zb + zf) * 0.5) - (zf - zb) * 0.5, 0.0), q.y));
+	vec2 c = q - vec2(zb, rc);
+	float cr = ${V(Math.cos(ie))}, sr = ${V(Math.sin(ie))};
+	c = vec2(cr * c.x - sr * c.y, sr * c.x + cr * c.y);
+	float dArc = sdArc(c, vec2(${V(Math.sin(j))}, ${V(Math.cos(j))}), rc);
 	float d2 = min(dSeg, dArc) - th;
-	vec2 w = vec2(d2, abs(q.z) - 0.46);
-	float d = min(max(w.x, w.y), 0.0) + length(max(w, 0.0));
-	return vec2(d, 0.0);
+	vec2 w = vec2(d2, abs(p.x) - uSize.x);
+	return min(max(w.x, w.y), 0.0) + length(max(w, 0.0));
 }
 
-// Resume: five steps, one per job, the newest the highest and furthest back.
-vec2 steps(vec3 p, float focus) {
-	vec2 res = vec2(1e9, 0.0);
-	for (int j = 0; j < 5; j++) {
-		float fj = float(j);
-		vec3 q = p - vec3(0.32 - 0.16 * fj, uRY[j], -0.2 + 0.1 * fj);
-		q.xz -= (focus == fj ? uLift * 0.22 : 0.0) * uSlide;
-		float d = sdBox(q, vec3(0.44, uRH[j], uDepth * 0.75), 0.02);
-		if (d < res.x) res = vec2(d, fj);
-	}
-	return res;
+float map(vec3 pw) {
+	vec3 p = uObj * (pw - uT);
+	return uKind == 0 ? drawer(p) : sheet(p);
 }
 
-// Contact: a ring, standing.
-vec2 ring(vec3 p) {
-	vec3 q = p - vec3(0.0, uCY, 0.0);
-	vec2 t = vec2(length(q.xy) - 0.6, q.z);
-	return vec2(length(t) - 0.1, 0.0);
-}
-
-// x: distance, y: part of the dominant shape. A shape on its way out is worn
-// away (its surface pulled in) and one on its way in grows the same way, and
-// the two are melted together, so a change reads as one object reshaping.
-float smin(float a, float b, float k) {
-	float h = max(k - abs(a - b), 0.0) / k;
-	return min(a, b) - h * h * k * 0.25;
-}
-float wear(float w) { float u = 1.0 - w; return 0.36 * u * u; }
-vec2 map(vec3 pw) {
-	vec3 p = uObj * pw;
-	float d = 1e9;
-	float part = 0.0;
-	if (uW.x > 0.002) { vec2 r = slabs(p, uDom == 0.0 ? uFocus : -1.0); d = smin(d, r.x + wear(uW.x), 0.12); if (uDom == 0.0) part = r.y; }
-	if (uW.y > 0.002) { vec2 r = sheet(p);                                d = smin(d, r.x + wear(uW.y), 0.12); if (uDom == 1.0) part = r.y; }
-	if (uW.z > 0.002) { vec2 r = steps(p, uDom == 2.0 ? uFocus : -1.0); d = smin(d, r.x + wear(uW.z), 0.12); if (uDom == 2.0) part = r.y; }
-	if (uW.w > 0.002) { vec2 r = ring(p);                                 d = smin(d, r.x + wear(uW.w), 0.12); if (uDom == 3.0) part = r.y; }
-	return vec2(d, part);
-}
-
-// where a ray enters and leaves the bounding cylinder (the turn is about y,
-// so one cylinder holds the object at every angle)
-vec2 bound(vec3 ro, vec3 rd) {
-	float a = dot(rd.xz, rd.xz);
-	float b = dot(ro.xz, rd.xz);
-	float c = dot(ro.xz, ro.xz) - uBound.x * uBound.x;
-	float h = b * b - a * c;
+vec2 sphere(vec3 o, vec3 d) {
+	vec3 oc = o - uT;
+	float b = dot(oc, d);
+	float c = dot(oc, oc) - uR * uR;
+	float h = b * b - c;
 	if (h < 0.0) return vec2(-1.0);
 	h = sqrt(h);
-	float ry = abs(rd.y) < 1e-5 ? 1e-5 : rd.y;
-	float y0 = (uBound.y - ro.y) / ry;
-	float y1 = (uBound.z - ro.y) / ry;
-	float t0 = max((-b - h) / a, min(y0, y1));
-	float t1 = min((-b + h) / a, max(y0, y1));
-	return t1 > max(t0, 0.0) ? vec2(t0, t1) : vec2(-1.0);
+	return vec2(-b - h, -b + h);
 }
 
 vec3 normalAt(vec3 p) {
 	const vec2 k = vec2(1.0, -1.0);
-	const float e = 0.0015;
-	return normalize(k.xyy * map(p + k.xyy * e).x + k.yyx * map(p + k.yyx * e).x +
-	                 k.yxy * map(p + k.yxy * e).x + k.xxx * map(p + k.xxx * e).x);
+	const float e = 0.0016;
+	return normalize(k.xyy * map(p + k.xyy * e) + k.yyx * map(p + k.yyx * e) +
+	                 k.yxy * map(p + k.yxy * e) + k.xxx * map(p + k.xxx * e));
 }
 
-float softShadow(vec3 ro, vec3 rd) {
-	vec2 bs = bound(ro, rd);
-	if (bs.y < 0.0) return 1.0;
-	float t = max(bs.x, 0.02);
+float shadow(vec3 p, vec3 l) {
+	vec2 bs = sphere(p, l);
+	if (bs.y <= 0.0) return 1.0;
+	float t = 0.012;
 	float res = 1.0;
-	for (int i = 0; i < 28; i++) {
-		float h = map(ro + rd * t).x;
-		res = min(res, 8.0 * h / t);
-		t += clamp(h, 0.02, 0.2);
-		if (res < 0.004 || t > bs.y) break;
+	for (int i = 0; i < 14; i++) {
+		float h = map(p + l * t);
+		res = min(res, 10.0 * h / t);
+		t += clamp(h, 0.01, 0.12);
+		if (res < 0.01 || t > bs.y) break;
 	}
 	return clamp(res, 0.0, 1.0);
 }
 
-float occlusion(vec3 p, vec3 n) {
-	float o = 0.0, s = 1.0;
-	for (int i = 0; i < 4; i++) {
-		float h = 0.03 + 0.09 * float(i);
-		o += (h - map(p + n * h).x) * s;
-		s *= 0.72;
-	}
-	return clamp(1.0 - 1.9 * o, 0.0, 1.0);
-}
-
-// the key light, above, left and in front; it stays put while the object turns
-const vec3 KEY = vec3(-0.5, 0.78, 0.38);
-const vec3 FILL = vec3(0.72, 0.22, 0.66);
-
-// x: light, z: id (0 none, 2+ a part of the object)
-vec2 shade(vec2 px) {
+// light at one point of the cell, or -1 where the ray misses
+float shade(vec2 px) {
 	vec2 d = px - uCenter;
-	vec3 rd = normalize(uCam * vec3(d, uFocal));
-	vec3 ro = uCamPos;
-
-	vec2 bs = bound(ro, rd);
-	if (bs.y < 0.0) return vec2(0.0);
+	vec3 rd = normalize(camR * d.x + camU * d.y + camF * uFocal);
+	vec2 bs = sphere(ro, rd);
+	if (bs.y < 0.0) return -1.0;
 	float t = max(bs.x, 0.0);
-	float tObj = -1.0;
-	vec2 part = vec2(0.0);
-	for (int i = 0; i < 80; i++) {
-		vec2 h = map(ro + rd * t);
-		if (h.x < 0.0006 * t) { tObj = t; part = h; break; }
-		t += h.x;
+	bool hit = false;
+	for (int i = 0; i < 56; i++) {
+		float h = map(ro + rd * t);
+		if (h < 0.0004 * t) { hit = true; break; }
+		t += h;
 		if (t > bs.y) break;
 	}
-	if (tObj < 0.0) return vec2(0.0);
-
-	vec3 p = ro + rd * tObj;
+	if (!hit) return -1.0;
+	vec3 p = ro + rd * t;
 	vec3 n = normalAt(p);
-	vec3 L = normalize(KEY);
-	float dif = max(dot(n, L), 0.0);
-	float sh = dif > 0.001 ? softShadow(p + n * 0.004, L) : 0.0;
-	float ao = occlusion(p, n);
-	vec3 hv = normalize(L - rd);
+	float dif = max(dot(n, uL), 0.0);
+	float sh = dif > 0.001 ? shadow(p + n * 0.004, uL) : 0.0;
+	float ao = clamp(0.5 + 6.0 * map(p + n * 0.06), 0.0, 1.0);
+	vec3 hv = normalize(uL - rd);
 	float spe = pow(max(dot(n, hv), 0.0), 40.0);
 	float fre = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
-	// a soft fill from the right keeps the shadowed faces drawn, only sparser
-	float fill = max(dot(n, normalize(FILL)), 0.0);
-	float l = (0.08 + 0.06 * n.y + 0.2 * fill + 0.1 * fre) * ao + sh * (0.78 * dif + 0.8 * spe);
-	l = 1.0 - exp(-1.25 * l);
-	return vec2(l, 2.0 + part.y);
+	// a weak fill from the right keeps the far faces drawn, only sparser
+	float fill = max(dot(n, normalize(vec3(0.8, 0.25, 0.55))), 0.0);
+	float l = (0.05 + 0.05 * n.y + 0.13 * fill + 0.07 * fre) * ao + sh * (0.95 * dif * ao + 0.55 * spe);
+	l = 1.0 - exp(-1.45 * l);
+	return l * uBright;
 }
 
 void main() {
+	float se = sin(uElev);
+	float ce = cos(uElev);
+	ro = uD * vec3(0.0, se, ce);
+	camR = vec3(1.0, 0.0, 0.0);
+	camU = vec3(0.0, ce, -se);
+	camF = vec3(0.0, -se, -ce);
+
 	vec2 base = floor(gl_FragCoord.xy) * uCellPx;
-	// four rays per cell on a rotated grid
-	vec2 a = shade(base + uCellPx * vec2(0.375, 0.125));
-	vec2 b = shade(base + uCellPx * vec2(0.875, 0.375));
-	vec2 c = shade(base + uCellPx * vec2(0.625, 0.875));
-	vec2 e = shade(base + uCellPx * vec2(0.125, 0.625));
-	float light = (a.x + b.x + c.x + e.x) * 0.25;
-	float id = max(max(a.y, b.y), max(c.y, e.y));
-	outColor = vec4(light, 0.0, id / 255.0, 1.0);
-}`,Te=`#version 300 es
+	float s[6];
+	float m = 0.0;
+	float sum = 0.0;
+	float hits = 0.0;
+	for (int k = 0; k < 6; k++) {
+		int cx = k % 2;
+		int cy = k / 2; // 0 is the top row
+		// a little off the regions' centres, on a rotated pattern
+		vec2 o = vec2((float(cx) + 0.5 + (cy == 1 ? 0.12 : -0.12)) * 0.5,
+		              1.0 - (float(cy) + 0.5 + (cx == 0 ? 0.1 : -0.1)) / 3.0);
+		float l = shade(base + uCellPx * o);
+		if (l >= 0.0) {
+			// the far faces never go quite blank: the form keeps its outline
+			l = max(l, 0.1 * uBright);
+			hits += 1.0;
+			sum += l;
+		} else {
+			l = 0.0;
+		}
+		s[k] = l;
+		m = max(m, l);
+	}
+	if (hits < 0.5) { outColor = vec4(0.0); return; }
+
+	// sharpen the light within the cell, then lean towards the quiet marks
+	for (int k = 0; k < 6; k++) s[k] = pow(pow(s[k] / m, uContrast) * m, uGamma);
+	vec4 a = vec4(s[0], s[1], s[2], s[3]);
+	vec2 b = vec2(s[4], s[5]);
+	int best = 0;
+	float bestD = 1e9;
+	for (int g = 0; g < NG; g++) {
+		vec4 da = a - uGlyph[g * 2];
+		vec2 db = b - uGlyph[g * 2 + 1].xy;
+		float dd = dot(da, da) + dot(db, db);
+		if (dd < bestD) { bestD = dd; best = g; }
+	}
+	float tone = sum / hits;
+	outColor = vec4(float(best) / 255.0, tone, uAccent, 1.0);
+}`,le=`#version 300 es
 precision highp float;
 precision highp int;
 
-uniform sampler2D uScene;
-uniform int uLut[48];       // light (0..47) -> glyph, by measured ink
-uniform float uFocusId;     // id of the focused part, or -1
-uniform float uAccent;      // 0..1 how strongly the focused part is lit in the accent
-
-out vec4 outColor;
-
-void main() {
-	vec4 s = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0);
-	float id = floor(s.z * 255.0 + 0.5);
-	if (id < 0.5) { outColor = vec4(0.0); return; }
-
-	float light = clamp(s.x, 0.0, 1.0);
-	int li = int(light * 47.0 + 0.5);
-	float glyph = float(uLut[li]);
-	float tone = 0.38 + 0.62 * light;
-
-	float accent = (uFocusId >= 0.0 && id == uFocusId) ? uAccent : 0.0;
-	outColor = vec4(glyph / 255.0, tone, accent, 1.0);
-}`,Ae=`#version 300 es
-precision highp float;
-precision highp int;
-
-uniform sampler2D uGlyphs;
+uniform sampler2D uCells;
 uniform sampler2D uAtlas;
 uniform ivec2 uCell;
-uniform vec3 uBg;
 uniform vec3 uInk;
 uniform vec3 uLow;
 uniform vec3 uAccentCol;
@@ -473,15 +465,16 @@ out vec4 outColor;
 void main() {
 	ivec2 px = ivec2(gl_FragCoord.xy);
 	ivec2 cell = px / uCell;
-	vec4 g = texelFetch(uGlyphs, cell, 0);
+	vec4 g = texelFetch(uCells, cell, 0);
 	int idx = int(g.r * 255.0 + 0.5);
-	if (idx == 0) { outColor = vec4(uBg, 1.0); return; }
+	if (idx == 0) { outColor = vec4(0.0); return; }
 	ivec2 loc = px - cell * uCell;
 	float a = texelFetch(uAtlas, ivec2(idx * uCell.x + loc.x, loc.y), 0).r;
-	vec3 col = mix(uLow, uInk, g.g);
-	col = mix(col, uAccentCol * (0.55 + 0.45 * g.g), g.b);
-	outColor = vec4(mix(uBg, col, a), 1.0);
-}`;var J=(t)=>[1,3,5].map((o)=>Number.parseInt(t.slice(o,o+2),16)/255);function se(t,o){let e=(p,v)=>{let x=t.createShader(p);if(t.shaderSource(x,v),t.compileShader(x),!t.getShaderParameter(x,t.COMPILE_STATUS))throw Error(t.getShaderInfoLog(x)||"shader");return x},n=t.createProgram();if(t.attachShader(n,e(t.VERTEX_SHADER,Ee)),t.attachShader(n,e(t.FRAGMENT_SHADER,o)),t.linkProgram(n),!t.getProgramParameter(n,t.LINK_STATUS))throw Error(t.getProgramInfoLog(n)||"link");let u={},m=t.getProgramParameter(n,t.ACTIVE_UNIFORMS);for(let p=0;p<m;p++){let v=t.getActiveUniform(n,p).name.replace(/\[0\]$/,"");u[v]=t.getUniformLocation(n,v)}return{p:n,u}}function Re(t,o,e){let n=t.createTexture();t.bindTexture(t.TEXTURE_2D,n),t.texImage2D(t.TEXTURE_2D,0,t.RGBA8,o,e,0,t.RGBA,t.UNSIGNED_BYTE,null),t.texParameteri(t.TEXTURE_2D,t.TEXTURE_MIN_FILTER,t.NEAREST),t.texParameteri(t.TEXTURE_2D,t.TEXTURE_MAG_FILTER,t.NEAREST),t.texParameteri(t.TEXTURE_2D,t.TEXTURE_WRAP_S,t.CLAMP_TO_EDGE),t.texParameteri(t.TEXTURE_2D,t.TEXTURE_WRAP_T,t.CLAMP_TO_EDGE);let u=t.createFramebuffer();return t.bindFramebuffer(t.FRAMEBUFFER,u),t.framebufferTexture2D(t.FRAMEBUFFER,t.COLOR_ATTACHMENT0,t.TEXTURE_2D,n,0),t.bindFramebuffer(t.FRAMEBUFFER,null),{tex:n,fbo:u}}function Fe(t,o){let e=t.getContext("webgl2",{alpha:!1,antialias:!1,depth:!1,stencil:!1,premultipliedAlpha:!1,preserveDrawingBuffer:!1,powerPreference:"default"});if(!e)return null;let n,u,m;try{n=se(e,ge),u=se(e,Te),m=se(e,Ae)}catch(i){return console.warn(i),null}let p=e.createVertexArray(),v=J(o.bg),x=J(o.ink),E=J(o.low),f=J(o.accent),l=0,s=0,a=0,y=0,M=0,j=0,X=null,H=null,B=null,me=null,A=new Float32Array(9),R=new Float32Array(9),V=new Float32Array(3),ie=3.3,je=-(Math.PI/2-(-Math.PI/2+ie/2)),Xe=Math.sin(ie/2),Be=Math.cos(ie/2);function Ye(){for(let i of[X,H]){if(!i)continue;e.deleteTexture(i.tex),e.deleteFramebuffer(i.fbo)}}function Oe(i,q,L,K,Z){let h=Math.max(1,Math.round(i*L)),D=Math.max(1,Math.round(q*L)),F=Math.max(3,Math.round(K*L)),pe=Math.max(5,Math.round(Z*L));if(F!==a||pe!==y||!B){a=F,y=pe;let ye=be(a,y);if(me=ye.lut,B)e.deleteTexture(B);B=e.createTexture(),e.bindTexture(e.TEXTURE_2D,B),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!0),e.texImage2D(e.TEXTURE_2D,0,e.RGBA8,e.RGBA,e.UNSIGNED_BYTE,ye.canvas),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!1),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE),l=0}if(h===l&&D===s)return;l=h,s=D,t.width=l,t.height=s;let xe=Math.ceil(l/a),ve=Math.ceil(s/y);if(xe!==M||ve!==j||!X)Ye(),M=xe,j=ve,X=Re(e,M,j),H=Re(e,M,j)}function ze(i){if(!X)return;e.bindVertexArray(p);let q=Math.sin(i.elev),L=Math.cos(i.elev);V[0]=0,V[1]=Y*q,V[2]=Y*L,A[0]=1,A[1]=0,A[2]=0,A[3]=0,A[4]=L,A[5]=-q,A[6]=0,A[7]=-q,A[8]=-L;let K=Math.cos(-i.yaw),Z=Math.sin(-i.yaw);R[0]=K,R[1]=0,R[2]=-Z,R[3]=0,R[4]=1,R[5]=0,R[6]=Z,R[7]=0,R[8]=K,e.bindFramebuffer(e.FRAMEBUFFER,X.fbo),e.viewport(0,0,M,j),e.useProgram(n.p);let h=n.u;e.uniform2f(h.uCellPx,a,y),e.uniform2f(h.uCenter,i.cx*i.dpr,s-i.cy*i.dpr),e.uniform1f(h.uFocal,i.pxu*i.dpr*Y),e.uniform3fv(h.uCamPos,V),e.uniformMatrix3fv(h.uCam,!1,A),e.uniformMatrix3fv(h.uObj,!1,R),e.uniform4f(h.uW,i.w0,i.w1,i.w2,i.w3),e.uniform1f(h.uDom,i.dom),e.uniform1f(h.uFocus,i.focus),e.uniform1f(h.uLift,i.lift),e.uniform2f(h.uSlide,i.slideX,i.slideZ),e.uniform3fv(h.uPY,i.py),e.uniform1fv(h.uRY,i.ry),e.uniform1f(h.uWY,i.wy),e.uniform1f(h.uCY,i.ringY),e.uniform3fv(h.uPH,i.ph),e.uniform1fv(h.uRH,i.rh),e.uniform1f(h.uDepth,i.depth),e.uniform3fv(h.uBound,i.bound),e.uniform1f(h.uCurlRot,je),e.uniform2f(h.uCurlSC,Xe,Be),e.drawArrays(e.TRIANGLES,0,3),e.bindFramebuffer(e.FRAMEBUFFER,H.fbo),e.useProgram(u.p);let D=u.u;e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,X.tex),e.uniform1i(D.uScene,0),e.uniform1iv(D.uLut,me),e.uniform1f(D.uFocusId,i.focus>=0?i.focus+2:-1),e.uniform1f(D.uAccent,i.lift),e.drawArrays(e.TRIANGLES,0,3),e.bindFramebuffer(e.FRAMEBUFFER,null),e.viewport(0,0,l,s),e.useProgram(m.p);let F=m.u;e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,H.tex),e.uniform1i(F.uGlyphs,0),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,B),e.uniform1i(F.uAtlas,1),e.uniform2i(F.uCell,a,y),e.uniform3f(F.uBg,v[0],v[1],v[2]),e.uniform3f(F.uInk,x[0],x[1],x[2]),e.uniform3f(F.uLow,E[0],E[1],E[2]),e.uniform3f(F.uAccentCol,f[0],f[1],f[2]),e.drawArrays(e.TRIANGLES,0,3)}return{gl:e,resize:Oe,render:ze,get cells(){return[M,j]}}}var b=["projects","writing","resume","contact"],qe={projects:"Three slabs, one beside each project, drawn in characters. Drag to turn it to the next section.",writing:"A blank sheet of paper, its far end curling up, drawn in characters. Drag to turn it to the next section.",resume:"Five steps, one beside each job, the newest the highest, drawn in characters. Drag to turn it to the next section.",contact:"A standing ring, drawn in characters. Drag to turn it to the next section."},U=matchMedia("(prefers-reduced-motion: reduce)"),Le=matchMedia("(max-width: 820px), (max-aspect-ratio: 1/1)"),Ne=matchMedia("(hover: hover) and (pointer: fine)"),w=document.getElementById("gl"),ue=[...document.querySelectorAll('[role="tab"]')],k=b.map((t)=>document.getElementById(`p-${t}`)),te={projects:[...k[0].querySelectorAll("[data-part]")],resume:[...k[2].querySelectorAll("[data-part]")]},S=Fe(w,{bg:"#0b0b0a",ink:"#dcd6c9",low:"#57534a",accent:"#e2a05a"});if(!S)document.documentElement.classList.add("no-gl");var g=b.includes(location.hash.slice(1))?location.hash.slice(1):"projects",z=-1,C=0.46,ce=-0.45,We=0.07,Ge=26,Pe=Math.PI,r={rest:ce,yaw:ce,vel:0,t:0,elev:C,elevT:C,tilt:0,tiltT:0,w:[0,0,0,0],shown:-1,lift:0};r.w[b.indexOf(g)]=1;var c={py:new Float32Array(3),ph:new Float32Array(3),ry:new Float32Array(5),rh:new Float32Array(5),wy:0,ringY:0,span:[new Float32Array(2),new Float32Array(2),new Float32Array(2),new Float32Array(2)]},d={cx:0,cy:0,pxu:100,dpr:1,yaw:ce,elev:C,w0:1,w1:0,w2:0,w3:0,dom:0,focus:-1,lift:0,slideX:-1,slideZ:0,py:c.py,ph:c.ph,ry:c.ry,rh:c.rh,wy:0,ringY:0,depth:0.4,bound:new Float32Array([1.2,-1,1])},G=!0,_=!1;function _e(t){for(let o of ue){let e=o.dataset.s===t;o.setAttribute("aria-selected",String(e)),o.tabIndex=e?0:-1}for(let o of k){let e=o.id===`p-${t}`;o.classList.toggle("on",e),o.inert=!e}w.setAttribute("aria-label",qe[t])}function ae(t,{moveFocus:o=!1,dir:e=0}={}){if(t===g)return;let n=b.indexOf(g),u=b.indexOf(t);if(g=t,_e(t),o)ue[u].focus();try{history.replaceState(null,"",`#${t}`)}catch{}P(-1);let m=e||(u>n?1:-1);if(r.rest-=m*Pe,r.vel=0,U.matches)r.yaw=r.rest;oe(),T()}for(let t of ue)t.addEventListener("click",()=>ae(t.dataset.s));document.querySelector('[role="tablist"]').addEventListener("keydown",(t)=>{let o=b.indexOf(g),e=-1;if(t.key==="ArrowRight")e=(o+1)%4;else if(t.key==="ArrowLeft")e=(o+3)%4;else if(t.key==="Home")e=0;else if(t.key==="End")e=3;if(e<0)return;t.preventDefault(),ae(b[e],{moveFocus:!0,dir:t.key==="ArrowLeft"||t.key==="Home"?-1:1})});_e(g);function P(t){if(z===t)return;z=t;for(let o of document.querySelectorAll("[data-part].on"))o.classList.remove("on");if(t>=0)te[g]?.[t]?.classList.add("on");T()}for(let t of Object.values(te))for(let o of t){let e=Number(o.dataset.part);o.addEventListener("pointerenter",(n)=>n.pointerType==="mouse"&&P(e)),o.addEventListener("pointerleave",(n)=>n.pointerType==="mouse"&&P(-1)),o.addEventListener("focusin",()=>P(e)),o.addEventListener("focusout",()=>P(-1))}var Q=0,Me=0,fe=0,W={projects:new Float32Array(6),resume:new Float32Array(10)};function oe(){if(!S)return;let t=w.getBoundingClientRect();fe=t.top+scrollY;let o=d.pxu*d.dpr*Y,e=Math.cos(r.rest),n=Math.sin(r.rest),u=(l,s)=>-n*l+e*s,m=(l)=>{let s=l.getBoundingClientRect();return(s.top+s.bottom)/2-t.top};d.cy=m(k[b.indexOf(g)]);let p=(l,s)=>we((d.cy-l)*d.dpr,s,o,C),v=Le.matches?0.44:0.42,x=(l)=>v*l/2/d.pxu/Math.cos(C),E=[u(-0.03,0.02),u(0.05,-0.03),u(-0.03,0.02)];te.projects.forEach((l,s)=>{let a=l.getBoundingClientRect();W.projects[s*2]=a.top-t.top-14,W.projects[s*2+1]=a.bottom-t.top+14,c.py[s]=p(m(l),E[s]),c.ph[s]=x(a.height)}),te.resume.forEach((l,s)=>{let a=l.getBoundingClientRect();W.resume[s*2]=a.top-t.top-7,W.resume[s*2+1]=a.bottom-t.top+7,c.ry[s]=p(m(l),u(0.32-0.16*s,-0.2+0.1*s)),c.rh[s]=x(a.height)}),c.wy=p(m(k[1]),0)-0.42,c.ringY=p(m(k[3]),0);let f=0.6;c.span[0][0]=c.py[2]-c.ph[2]-f,c.span[0][1]=c.py[0]+c.ph[0]+f,c.span[1][0]=c.wy-0.2,c.span[1][1]=c.wy+1.15,c.span[2][0]=c.ry[4]-c.rh[4]-f,c.span[2][1]=c.ry[0]+c.rh[0]+f,c.span[3][0]=c.ringY-0.8,c.span[3][1]=c.ringY+0.8,G=!0}function Ce(){if(!S)return;let t=w.getBoundingClientRect();Q=t.width,Me=t.height;let o=Math.min(2,devicePixelRatio||1),e=Le.matches;S.resize(Q,Me,o,e?5:6,e?9:10),d.dpr=o,d.cx=Q*0.5,d.pxu=Q/(e?2.1:2.05),d.depth=e?0.5:0.3;let n=e?0.56:0.4;r.elevT+=n-C,r.elev+=n-C,C=n,oe(),T()}if(S)new ResizeObserver(Ce).observe(w),new ResizeObserver(oe).observe(k[0].parentElement),addEventListener("resize",Ce),document.fonts?.ready.then(oe);function De(t){let o=W[g];if(!o)return-1;for(let e=0;e<o.length/2;e++)if(t>=o[e*2]&&t<=o[e*2+1])return e;return-1}var le=0,re=0,ke=0,de=!1;w.addEventListener("pointerdown",(t)=>{if(t.button!==0)return;_=!0,de=!1,ke=le=t.clientX,re=t.timeStamp,r.vel=0,w.setPointerCapture(t.pointerId),w.classList.add("dragging"),T()});w.addEventListener("pointermove",(t)=>{if(!_){if(t.pointerType==="mouse")P(De(t.clientY+scrollY-fe));return}let o=t.clientX-le,e=Math.max(8,t.timeStamp-re)/1000;if(le=t.clientX,re=t.timeStamp,Math.abs(t.clientX-ke)>6)de=!0;let n=o*0.0085;r.yaw+=n,r.vel=r.vel*0.4+n/e*0.6,G=!0});w.addEventListener("pointerleave",(t)=>{if(!_&&t.pointerType==="mouse")P(-1)});function Ie(t){if(!_)return;if(_=!1,w.classList.remove("dragging"),t.timeStamp-re>80)r.vel=0;if(!de){if(t.type==="pointerup"&&t.pointerType!=="mouse"){let n=De(t.clientY+scrollY-fe);P(n===z?-1:n)}r.vel=0,T();return}let o=r.yaw-r.rest,e=r.vel;if(r.vel=0,Math.abs(o)>0.55||Math.abs(e)>2.4){let n=(Math.abs(o)>0.55?o:e)<0?1:-1,u=b.indexOf(g);ae(b[(u+n+4)%4],{dir:n})}if(U.matches)r.yaw=r.rest;T()}w.addEventListener("pointerup",Ie);w.addEventListener("pointercancel",Ie);addEventListener("pointermove",(t)=>{if(t.pointerType!=="mouse"||_||U.matches||!Ne.matches)return;let o=t.clientX/innerWidth-0.5,e=t.clientY/innerHeight-0.5;r.tiltT=o*0.2,r.elevT=C+e*0.06,T()});addEventListener("keydown",(t)=>{if(t.target.closest?.('[role="tablist"], a, button, input, textarea'))return;if(t.key!=="ArrowRight"&&t.key!=="ArrowLeft")return;let o=b.indexOf(g),e=t.key==="ArrowRight"?1:-1;ae(b[(o+e+4)%4],{dir:e})});var I=0,O=0,Se=0,ne=!document.hidden,he=!0,ee=(t,o)=>1-Math.exp(-t/o);function He(t){let o=U.matches,e=_;if(!o)r.t+=t;let n=o?0:We*Math.sin(r.t*2*Pe/Ge);if(!_){let a=r.rest+n;if(r.yaw+=(a-r.yaw)*(o?1:ee(t,0.5)),Math.abs(a-r.yaw)>0.003)e=!0}let u=o?1:ee(t,0.6);if(r.tilt+=(r.tiltT-r.tilt)*u,r.elev+=(r.elevT-r.elev)*u,Math.abs(r.tiltT-r.tilt)>0.0005||Math.abs(r.elevT-r.elev)>0.0005)e=!0;let m=b.indexOf(g),p=o?1:ee(t,0.36),v=0;for(let a=0;a<4;a++){let y=a===m?1:0;if(r.w[a]+=(y-r.w[a])*p,r.w[a]<0.002)r.w[a]=0;if(Math.abs(y-r.w[a])>0.002)e=!0;v+=r.w[a]}let x=0,E=1e9,f=-1e9;for(let a=0;a<4;a++){if(r.w[a]/=v,r.w[a]>r.w[x])x=a;if(r.w[a]>0)E=Math.min(E,c.span[a][0]),f=Math.max(f,c.span[a][1])}let l=o?1:ee(t,0.16);if(r.shown!==z){if(r.lift+=(0-r.lift)*l,r.lift<0.02||o)r.lift=0,r.shown=z;e=!0}else{let a=z>=0?1:0;if(r.lift+=(a-r.lift)*l,Math.abs(a-r.lift)>0.003)e=!0;else r.lift=a}let s=r.yaw+r.tilt;return d.yaw=s,d.elev=r.elev,d.w0=r.w[0],d.w1=r.w[1],d.w2=r.w[2],d.w3=r.w[3],d.dom=x,d.focus=x===m?r.shown:-1,d.lift=r.lift,d.slideX=-Math.cos(s),d.slideZ=-Math.sin(s),d.wy=c.wy,d.ringY=c.ringY,d.bound[1]=E,d.bound[2]=f,e}function Ue(t){if(I=0,!ne||!he||!S)return;let o=Math.min(0.05,O?(t-O)/1000:0.016);O=t;let e=He(o);if(G||e||!U.matches&&t-Se>64)S.render(d),Se=t,G=!1;if(!U.matches||e)I=requestAnimationFrame(Ue);else O=0}function T(){if(G=!0,!I&&ne&&he&&S)I=requestAnimationFrame(Ue)}document.addEventListener("visibilitychange",()=>{if(ne=!document.hidden,!ne&&I)cancelAnimationFrame(I),I=0;O=0,T()});if(S)new IntersectionObserver((t)=>{he=t[t.length-1].isIntersecting,O=0,T()}).observe(w);U.addEventListener("change",T);T();})();
+	float tone = clamp(0.42 + 0.9 * g.g, 0.0, 1.0);
+	vec3 col = mix(uLow, uInk, tone);
+	col = mix(col, uAccentCol * (0.6 + 0.5 * tone), g.b);
+	outColor = vec4(col * a, a);
+}`;var Z=(t)=>[1,3,5].map((o)=>Number.parseInt(t.slice(o,o+2),16)/255);function fe(t,o){let n=(a,f)=>{let s=t.createShader(a);if(t.shaderSource(s,f),t.compileShader(s),!t.getShaderParameter(s,t.COMPILE_STATUS))throw Error(t.getShaderInfoLog(s)||"shader");return s},e=t.createProgram();if(t.attachShader(e,n(t.VERTEX_SHADER,ce)),t.attachShader(e,n(t.FRAGMENT_SHADER,o)),t.linkProgram(e),!t.getProgramParameter(e,t.LINK_STATUS))throw Error(t.getProgramInfoLog(e)||"link");let c={},h=t.getProgramParameter(e,t.ACTIVE_UNIFORMS);for(let a=0;a<h;a++){let f=t.getActiveUniform(e,a).name.replace(/\[0\]$/,"");c[f]=t.getUniformLocation(e,f)}return{p:e,u:c}}function ue(t,o,n){let e=t.getContext("webgl2",{alpha:!0,premultipliedAlpha:!0,antialias:!1,depth:!1,stencil:!1,preserveDrawingBuffer:!1,powerPreference:"default"});if(!e)return null;let c,h;try{c=fe(e,se),h=fe(e,le)}catch(r){return console.warn(r),null}let a=e.createVertexArray(),f=Z(o.ink),s=Z(o.low),u=Z(o.accent),m=0,b=0,v=0,p=0,S=0,_=0,w=null,A=null,g=null,k=null,T=new Int32Array(n*4),E=0;function B(r,y,x,C){if(x!==v||C!==p||!g){v=x,p=C;let U=ae(v,p);if(k=U.vec,g)e.deleteTexture(g);g=e.createTexture(),e.bindTexture(e.TEXTURE_2D,g),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!0),e.texImage2D(e.TEXTURE_2D,0,e.RGBA8,e.RGBA,e.UNSIGNED_BYTE,U.canvas),e.pixelStorei(e.UNPACK_FLIP_Y_WEBGL,!1),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE),e.useProgram(c.p),e.uniform4fv(c.u.uGlyph,k),m=0}if(r===m&&y===b)return;if(m=r,b=y,t.width=m,t.height=b,S=Math.ceil(m/v),_=Math.ceil(b/p),w)e.deleteTexture(w),e.deleteFramebuffer(A);w=e.createTexture(),e.bindTexture(e.TEXTURE_2D,w),e.texImage2D(e.TEXTURE_2D,0,e.RGBA8,S,_,0,e.RGBA,e.UNSIGNED_BYTE,null),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MIN_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_MAG_FILTER,e.NEAREST),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_S,e.CLAMP_TO_EDGE),e.texParameteri(e.TEXTURE_2D,e.TEXTURE_WRAP_T,e.CLAMP_TO_EDGE),A=e.createFramebuffer(),e.bindFramebuffer(e.FRAMEBUFFER,A),e.framebufferTexture2D(e.FRAMEBUFFER,e.COLOR_ATTACHMENT0,e.TEXTURE_2D,w,0),e.bindFramebuffer(e.FRAMEBUFFER,null)}function G(){e.bindVertexArray(a),e.disable(e.SCISSOR_TEST),e.bindFramebuffer(e.FRAMEBUFFER,A),e.viewport(0,0,S,_),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT),e.useProgram(c.p);let r=c.u;e.uniform2f(r.uCellPx,v,p),e.enable(e.SCISSOR_TEST),E=0}function q(r){let y=Math.floor(r.bx0/v),x=Math.floor(r.by0/p),C=Math.ceil(r.bx1/v),U=Math.ceil(r.by1/p);if(y<0)y=0;if(x<0)x=0;if(C>S)C=S;if(U>_)U=_;if(C<=y||U<=x||E>=T.length/4)return;let H=E*4;T[H]=y,T[H+1]=x,T[H+2]=C,T[H+3]=U,E++,e.scissor(y,x,C-y,U-x);let R=c.u;e.uniform2f(R.uCenter,r.cx,r.cy),e.uniform1f(R.uFocal,r.focal),e.uniform1f(R.uD,r.d),e.uniform1f(R.uElev,r.elev),e.uniformMatrix3fv(R.uObj,!1,r.obj),e.uniform3f(R.uT,r.tx,r.ty,r.tz),e.uniform3f(R.uL,r.lx,r.ly,r.lz),e.uniform1i(R.uKind,r.kind),e.uniform3fv(R.uSize,r.size),e.uniform1f(R.uR,r.r),e.uniform1f(R.uBright,r.bright),e.uniform1f(R.uAccent,r.accent),e.uniform1f(R.uGamma,r.gamma),e.uniform1f(R.uContrast,r.contrast),e.drawArrays(e.TRIANGLES,0,3)}function N(){if(e.bindFramebuffer(e.FRAMEBUFFER,null),e.viewport(0,0,m,b),e.disable(e.SCISSOR_TEST),e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT),E===0)return;e.useProgram(h.p);let r=h.u;e.activeTexture(e.TEXTURE0),e.bindTexture(e.TEXTURE_2D,w),e.uniform1i(r.uCells,0),e.activeTexture(e.TEXTURE1),e.bindTexture(e.TEXTURE_2D,g),e.uniform1i(r.uAtlas,1),e.uniform2i(r.uCell,v,p),e.uniform3f(r.uInk,f[0],f[1],f[2]),e.uniform3f(r.uLow,s[0],s[1],s[2]),e.uniform3f(r.uAccentCol,u[0],u[1],u[2]),e.enable(e.SCISSOR_TEST);for(let y=0;y<E;y++){let x=y*4;e.scissor(T[x]*v,T[x+1]*p,(T[x+2]-T[x])*v,(T[x+3]-T[x+1])*p),e.drawArrays(e.TRIANGLES,0,3)}}return{gl:e,resize:B,begin:G,part:q,present:N}}var W=matchMedia("(prefers-reduced-motion: reduce)"),Se=matchMedia("(hover: none)"),we=matchMedia("(max-width: 720px)"),Q=document.getElementById("gl"),te=9,ve=0.4,Ae=0.34,_e=0.6,he=0.62,ke=-0.46,oe=0.44,de={drawer:{kind:0,size:[0.86,0.25,0.5],spanW:2,spanH:0.86},plaque:{kind:0,size:[0.86,0.16,0.42],spanW:1.95,spanH:0.7},sheet:{kind:1,size:[0.74,0.2,0.6],spanW:1.85,spanH:0.86}},M=[...document.querySelectorAll(".item")].map((t,o)=>{let n=de[t.dataset.shape]||de.drawer,e=n.size;return{i:o,li:t,btn:t.querySelector(".row"),det:t.querySelector(".det"),slot:t.querySelector(".slot"),kind:n.kind,shape:n,size:Float32Array.from(e),r:Math.hypot(e[0],e[1]*(n.kind===1?2.2:1),e[2])+0.06,twist:[0.05,-0.04,0.02,-0.03,0.04,-0.05,0.03,-0.02,0.05][o%9],x:0,y:0,w:0,h:0,p:W.matches?1:0,pv:0,lift:0,lv:0,born:0}});M.forEach((t)=>t.li.dataset.i=String(t.i));var L=ue(Q,{ink:"#dcd6c9",low:"#4f4b43",accent:"#e2a05a"},M.length);if(!L)document.documentElement.classList.add("no-gl");var F=-1,I=-1,J=!0,i={dpr:1,cw:0,ch:0,left:0,top:-1e9,W:0,H:0,vh:0,lastW:0,row:70,pxu:60},l={x:0,y:0,tx:0,ty:0,last:-1e9,t:0};function Ee(){l.tx=innerWidth*0.3,l.ty=innerHeight*0.22}Ee();l.x=l.tx;l.y=l.ty;var d={cx:0,cy:0,focal:0,d:te,elev:oe,obj:new Float32Array(9),tx:0,ty:0,tz:0,lx:0,ly:0,lz:0,kind:0,size:null,r:1,bright:1,accent:0,gamma:1.25,contrast:1.7,bx0:0,by0:0,bx1:0,by1:0};function ne(t){if(F===t)return;F=t;for(let o of M){let n=o.i===t;o.btn.setAttribute("aria-expanded",String(n)),o.li.classList.toggle("open",n),o.det.inert=!n}z()}function K(t){if(I===t)return;if(I>=0)M[I].li.classList.remove("peek");if(I=t,t>=0)M[t].li.classList.add("peek");z()}document.addEventListener("click",(t)=>{let o=t.target;if(!(o instanceof Element))return;let n=o.closest(".row, .slot");if(n){let e=Number(n.closest(".item").dataset.i);ne(F===e?-1:e);return}if(F>=0&&!M[F].li.contains(o))ne(-1)});document.addEventListener("keydown",(t)=>{if(t.key!=="Escape"||F<0)return;let o=M[F],n=o.li.contains(document.activeElement);if(ne(-1),n)o.btn.focus()});for(let t of M){for(let o of[t.btn,t.slot])o.addEventListener("pointerenter",(n)=>n.pointerType==="mouse"&&K(t.i)),o.addEventListener("pointerleave",(n)=>n.pointerType==="mouse"&&K(-1));t.btn.addEventListener("focus",()=>t.btn.matches(":focus-visible")&&K(t.i)),t.btn.addEventListener("blur",()=>I===t.i&&K(-1))}addEventListener("pointermove",(t)=>{if(t.pointerType!=="mouse"&&t.pointerType!=="pen")return;l.tx=t.clientX,l.ty=t.clientY,l.last=performance.now(),z()},{passive:!0});var ye=(t)=>{let o=t.touches[0];if(!o)return;l.tx=o.clientX,l.ty=o.clientY,l.last=performance.now(),z()};addEventListener("touchstart",ye,{passive:!0});addEventListener("touchmove",ye,{passive:!0});function be(){let t=scrollX,o=scrollY;for(let n of M){let e=n.slot.getBoundingClientRect();n.x=e.left+t,n.y=e.top+o,n.w=e.width,n.h=e.height}i.row=M[0].btn.getBoundingClientRect().height,J=!0}function Te(t,o){let n=i.vh,e=i.H/i.dpr;if(!o&&t>=i.top+0.06*n&&t+innerHeight<=i.top+e-0.06*n)return!1;let c=i.ch/i.dpr;return i.top=Math.round((t-ve*n)/c)*c,Q.style.transform=`translate3d(${i.left}px,${i.top}px,0)`,!0}function ee(){if(!L)return;be();let t=Math.min(2,devicePixelRatio||1),o=we.matches;i.dpr=t,i.cw=Math.max(3,Math.round((o?5:5.5)*t)),i.ch=Math.max(6,Math.round((o?9:10)*t));let n=Math.abs(innerWidth-i.lastW)<1;i.vh=n?Math.max(i.vh,innerHeight):innerHeight,i.lastW=innerWidth;let e=M[0],c=30;i.left=Math.floor((e.x-c)*t)/t;let h=Math.ceil((e.w+2*c)*t/i.cw)*i.cw,a=Math.ceil(i.vh*(1+2*ve)*t/i.ch)*i.ch;i.W=h,i.H=a,L.resize(h,a,i.cw,i.ch),Q.style.width=`${h/t}px`,Q.style.height=`${a/t}px`,i.pxu=Math.min(e.w*0.9/2,i.row*0.7/0.86),Te(scrollY,!0),z()}if(L){new ResizeObserver(()=>{be(),z()}).observe(document.body),addEventListener("resize",ee),document.fonts?.ready.then(ee),ee();let t=performance.now()+120,o=0;for(let n of M){let e=n.y+n.h/2-scrollY;if(e>-n.h&&e<innerHeight)n.born=t+90*o++}}function me(t,o,n,e,c,h){let a=t[o]-e,f=t[n],s=Math.exp(-c*h),u=(a+(f+c*a)*h)*s,m=(f-c*(f+c*a)*h)*s;if(Math.abs(u)<0.0005&&Math.abs(m)<0.005)return t[o]=e,t[n]=0,!1;return t[o]=e+u,t[n]=m,!0}var D=(t,o,n)=>t<o?o:t>n?n:t,Ce=(t)=>t*t*(3-2*t),P=0,X=0,pe=0,xe=-1,O=!document.hidden;function re(t){if(P=0,!O||!L)return;let o=Math.min(0.05,X?(t-X)/1000:0.016);X=t;let n=W.matches,e=scrollY,c=innerHeight,h=!1,a=Te(e,!1);if(e!==xe)a=!0,xe=e;let f=!1;if(!n){if(l.t+=o,Se.matches&&t-l.last>2600)f=!0,l.tx=innerWidth*(0.32+0.2*Math.sin(l.t/7.1)),l.ty=c*(0.45+0.3*Math.sin(l.t/10.3+1.1));let s=1-Math.exp(-o/(f?1.2:0.5));if(l.x+=(l.tx-l.x)*s,l.y+=(l.ty-l.y)*s,Math.abs(l.tx-l.x)+Math.abs(l.ty-l.y)>0.5)h=!0}for(let s of M){let u=s.y+i.row/2-e,m=1;if(!n&&t<s.born)m=0,h=!0;else if(!n)m=D((c*0.98-u)/(c*0.24),0,1);if(n)s.p=m,s.pv=0;else if(me(s,"p","pv",m,9,o))h=!0;let b=F===s.i?1:I===s.i?0.14:0;if(n)s.lift=b,s.lv=0;else if(me(s,"lift","lv",b,10,o))h=!0}if(J||a||h||f&&t-pe>50)Le(e,c),pe=t,J=!1;if(h||f)P=requestAnimationFrame(re);else X=0}function Le(t,o){let n=W.matches,e=i.dpr,c=i.H/e,h=i.pxu*e*te;d.focal=h,L.begin();for(let a of M){let f=Ce(D(a.p,0,1)),s=D(a.lift,0,1.2),u=i.pxu,m=a.x+a.w/2-i.left,b=a.y+a.h/2-i.top,v=a.r*u*1.35+12;if(b+v<0||b-v>c)continue;if(f<0.002)continue;let p=(a.y+a.h/2-t)/o,S=n?oe:oe+0.26*D(p-0.42,-0.55,0.6);S+=(0.14-S)*Math.min(1,s);let _=(ke+a.twist+(1-f)*_e)*(1-Math.min(1,s)),w=-0.32*Math.min(1,s),A=Math.cos(_),g=Math.sin(_),k=Math.cos(w),T=Math.sin(w),E=d.obj;E[0]=A,E[1]=T*g,E[2]=k*g,E[3]=0,E[4]=k,E[5]=-T,E[6]=-g,E[7]=T*A,E[8]=k*A,d.tx=0,d.ty=-(1-f)*Ae,d.tz=s*he,d.cx=m*e,d.cy=(c-b)*e,d.elev=S,d.kind=a.kind,d.size=a.size,d.r=a.r;let B=-0.5,G=0.8,q=0.5;if(!n){let x=D((l.x-(a.x+a.w/2-scrollX))/o,-0.9,0.9),C=D((a.y+a.h/2-t-l.y)/o,-0.9,0.9);B+=0.75*x,G+=0.6*C}let N=1/Math.hypot(B,G,q);d.lx=B*N,d.ly=G*N,d.lz=q*N,d.bright=(0.08+0.92*f)*(1+0.1*Math.min(1,s)),d.accent=F===a.i?Math.min(1,s*1.4):0;let r=a.r*h/(te-a.r-he)+2*i.cw,y=d.cy+d.ty*u*e-0.15*u*e;d.bx0=d.cx-r,d.bx1=d.cx+r,d.by0=y-r,d.by1=y+r,L.part(d)}L.present()}function z(){if(J=!0,!P&&O&&L)P=requestAnimationFrame(re)}addEventListener("scroll",()=>{if(!P&&O&&L)P=requestAnimationFrame(re)},{passive:!0});document.addEventListener("visibilitychange",()=>{if(O=!document.hidden,!O&&P)cancelAnimationFrame(P),P=0;if(X=0,O)z()});W.addEventListener("change",()=>{if(W.matches)Ee();z()});z();})();
 </script>
 </body>
 </html>

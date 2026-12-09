@@ -87,6 +87,7 @@ const geo = {
 	W: 0,
 	H: 0,
 	vh: 0,
+	lastW: 0,
 	row: 70,
 	pxu: 60,
 };
@@ -225,7 +226,8 @@ function resize() {
 	geo.ch = Math.max(6, Math.round((phone ? 9 : 10) * dpr));
 	// a phone's toolbar coming and going changes the window's height by a
 	// little: keep the tallest seen, so the canvas is not rebuilt for it
-	geo.vh = Math.max(geo.vh * (Math.abs(innerWidth - (geo.lastW || 0)) < 1 ? 1 : 0), innerHeight);
+	const sameWidth = Math.abs(innerWidth - geo.lastW) < 1;
+	geo.vh = sameWidth ? Math.max(geo.vh, innerHeight) : innerHeight;
 	geo.lastW = innerWidth;
 	const it0 = items[0];
 	const bleed = 30;
@@ -322,7 +324,10 @@ function frame(now) {
 		// settled once its row is well up into the window
 		const cy = it.y + geo.row / 2 - sy;
 		let to = 1;
-		if (!still) to = now < it.born ? 0 : clamp((vh * 0.98 - cy) / (vh * 0.24), 0, 1);
+		if (!still && now < it.born) {
+			to = 0;
+			busy = true;
+		} else if (!still) to = clamp((vh * 0.98 - cy) / (vh * 0.24), 0, 1);
 		if (still) {
 			it.p = to;
 			it.pv = 0;
