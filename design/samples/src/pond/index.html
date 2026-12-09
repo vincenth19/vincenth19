@@ -79,6 +79,8 @@ main { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
 	scrollbar-width: thin;
 	scrollbar-color: var(--faint) transparent;
 }
+/* on a phone the stone spans the screen: a little less padding keeps the lines whole */
+.portrait .card { padding: 20px 22px 22px; }
 .card.on { visibility: visible; }
 .card.live { pointer-events: auto; }
 .card:focus { outline: none; }

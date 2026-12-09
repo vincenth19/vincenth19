@@ -248,14 +248,15 @@ float shadeWater(vec3 P, vec3 rd, float dist) {
 			heightAt(P.xz + vec2(0.0, e.y)) - heightAt(P.xz - vec2(0.0, e.y))) / (2.0 * e) * uHGain;
 	}
 	vec2 rip = g;
-	g += swell(P.xz);
+	vec2 sw = swell(P.xz);
+	g += sw;
 	vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
 	vec3 r = reflect(rd, n);
 
 	// how much sky the water gives back: more as the reflection grazes
 	float graze = clamp(1.0 - r.y, 0.0, 1.0);
 	float env = 1.0;
-	vec2 gc = rip + swell(P.xz) * 0.35 + chop(P.xz);
+	vec2 gc = rip + sw * 0.35 + chop(P.xz);
 	vec3 rc = reflect(rd, normalize(vec3(-gc.x, 1.0, -gc.y)));
 	float path = moonPath(rc);
 	float glow = smoothstep(0.5, 0.9, path) * 0.42 + path * 0.05;

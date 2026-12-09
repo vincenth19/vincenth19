@@ -297,6 +297,7 @@ function pond() {
 		H = window.innerHeight;
 		spec = specFor(W, H);
 		portrait = spec.portrait;
+		root.classList.toggle('portrait', portrait);
 		px = Math.max(2, Math.round(Math.max(W, H) / 470));
 		artW = Math.ceil(W / px);
 		artH = Math.ceil(H / px);
