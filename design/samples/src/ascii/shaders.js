@@ -16,7 +16,7 @@
  * your eye would see a shelf above or below it.
  */
 
-import { GLYPHS } from './atlas.js';
+import { FILLS, GLYPHS } from './atlas.js';
 
 const NG = GLYPHS.length;
 
@@ -40,6 +40,7 @@ precision highp float;
 precision highp int;
 
 #define NG ${NG}
+#define NF ${FILLS}
 
 uniform vec2 uCellPx;     // one cell, device px
 uniform vec2 uCenter;     // where the camera looks, device px (GL origin)
@@ -56,6 +57,7 @@ uniform float uBright;    // 0..1: the shading resolving as the part settles
 uniform float uAccent;    // 0..1: lit in the accent (the open drawer)
 uniform float uGamma;
 uniform float uContrast;
+uniform float uEdge;      // how uneven a cell's light must be to count as an edge
 uniform vec4 uGlyph[NG * 2];
 
 out vec4 outColor;
@@ -200,19 +202,34 @@ void main() {
 		s[k] = l;
 		m = max(m, l);
 	}
-	if (hits < 0.5) { outColor = vec4(0.0); return; }
+	if (hits < 0.5) discard;
 
-	// sharpen the light within the cell, then lean towards the quiet marks
-	for (int k = 0; k < 6; k++) s[k] = pow(pow(s[k] / m, uContrast) * m, uGamma);
-	vec4 a = vec4(s[0], s[1], s[2], s[3]);
-	vec2 b = vec2(s[4], s[5]);
+	// an even cell is shaded with a fill by its light; a cell an edge crosses
+	// gets the mark whose ink lies where its light lies, the light first
+	// sharpened within the cell
+	float lo = 1.0;
+	for (int k = 0; k < 6; k++) lo = min(lo, s[k]);
+	bool edge = m - lo > uEdge;
 	int best = 0;
 	float bestD = 1e9;
-	for (int g = 0; g < NG; g++) {
-		vec4 da = a - uGlyph[g * 2];
-		vec2 db = b - uGlyph[g * 2 + 1].xy;
-		float dd = dot(da, da) + dot(db, db);
-		if (dd < bestD) { bestD = dd; best = g; }
+	if (edge) {
+		for (int k = 0; k < 6; k++) s[k] = pow(pow(s[k] / m, uContrast) * m, uGamma);
+		vec4 a = vec4(s[0], s[1], s[2], s[3]);
+		vec2 b = vec2(s[4], s[5]);
+		for (int g = 0; g < NG; g++) {
+			vec4 da = a - uGlyph[g * 2];
+			vec2 db = b - uGlyph[g * 2 + 1].xy;
+			float dd = dot(da, da) + dot(db, db);
+			if (dd < bestD) { bestD = dd; best = g; }
+		}
+	} else {
+		float mean = 0.0;
+		for (int k = 0; k < 6; k++) mean += s[k];
+		mean = pow(mean / 6.0, uGamma);
+		for (int g = 1; g < NF; g++) {
+			float dd = abs(mean - uGlyph[g * 2 + 1].z);
+			if (dd < bestD) { bestD = dd; best = g; }
+		}
 	}
 	float tone = sum / hits;
 	outColor = vec4(float(best) / 255.0, tone, uAccent, 1.0);

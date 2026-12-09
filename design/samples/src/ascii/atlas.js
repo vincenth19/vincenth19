@@ -13,9 +13,10 @@
 export const MONO =
 	'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace';
 
-// Index 0 is the blank. Quiet marks, a few edge marks, and only two heavy
-// ones for the strongest light.
-export const GLYPHS = [' ', '.', ',', ':', ';', "'", '`', '-', '_', '=', '+', '*', '#', '|', '/', '\\', '(', ')', '^', '"', '~'];
+// Index 0 is the blank. The fills, quiet marks up to one heavy one, shade the
+// faces; the edge marks only ever draw an outline or a fold.
+export const GLYPHS = [' ', '.', ':', '-', '=', '+', '*', '#', ',', "'", '`', '_', '|', '/', '\\'];
+export const FILLS = 8; // the first eight are the fills
 
 export const COLS = 2;
 export const ROWS = 3;
@@ -56,6 +57,16 @@ export function makeAtlas(cw, ch) {
 		}
 	}
 	// the densest region of any glyph is full light
-	for (let k = 0; k < vec.length; k++) vec[k] /= max || 1;
+	for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) vec[i * 8 + k] /= max || 1;
+	// each fill's ink over the whole cell, the densest fill as 1: the ramp the
+	// even cells are shaded by
+	let top = 0;
+	for (let i = 0; i < FILLS; i++) {
+		let m = 0;
+		for (let k = 0; k < 6; k++) m += vec[i * 8 + k];
+		vec[i * 8 + 6] = m;
+		if (m > top) top = m;
+	}
+	for (let i = 0; i < FILLS; i++) vec[i * 8 + 6] /= top || 1;
 	return { canvas, vec, count: n };
 }

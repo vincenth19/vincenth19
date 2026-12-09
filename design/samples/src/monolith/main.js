@@ -76,6 +76,11 @@ let zoom = 0; // eased 0..1
 const ZOOM_DUR = 1.15;
 let zoomDist = 1;
 let zoomRise = 0.05;
+// each side's close-up (its words may be set at their own size), and the
+// camera's reach across the stone (cx, cz) that they are measured from
+const poses = [0, 1, 2, 3].map(() => ({ dz: 1, sx: 0, sy: 0, top: 0, bottom: 0 }));
+let zoomCx = 0;
+let zoomCz = 0;
 let pan = 0; // up close: the height on the tablet the camera is level with
 let panGoal = 0;
 let panTop = 0;
@@ -370,7 +375,7 @@ function layout() {
 		f.style.width = `${designW}px`;
 		f.style.height = `${designH}px`;
 	}
-	const fs = fit();
+	fit();
 
 	// up close: square-on to the side (a breath to its right, so it is still
 	// a solid), between the black bars that come in with it, near enough that
@@ -382,37 +387,43 @@ function layout() {
 	const zbox = phone
 		? { l: 10, r: vw - 10, t: bar + 8, b: vh - bar - 8 }
 		: { l: 24, r: vw - 24, t: bar + 16, b: vh - bar - 16 };
-	const scale = Math.min((phone ? 16 : 17.5) / fs, (zbox.r - zbox.l) / (designW * 1.08));
 	zoomAz = REST + (phone ? 0.035 : 0.055);
 	const th = tab.t - tab.b;
-	const cx = W * Math.sin(REST);
-	const cz = W * Math.cos(REST);
-	let dz = (focal * th) / (scale * designH);
+	zoomCx = W * Math.sin(REST);
+	zoomCz = W * Math.cos(REST);
 	const rise = 0.05;
-	for (let pass = 0; pass < 3; pass++) {
-		zoomEye[0] = cx + dz * Math.sin(zoomAz);
-		zoomEye[1] = tab.b + th / 2 + rise;
-		zoomEye[2] = cz + dz * Math.cos(zoomAz);
-		setCamera(1, 0, 0);
-		frameFor(REST);
-		onSide(0, 0, tab.t);
-		lensless(pt[0], pt[1], pt[2]);
-		const y1 = proj[1];
-		onSide(0, 0, tab.b);
-		lensless(pt[0], pt[1], pt[2]);
-		dz *= (focal * (y1 - proj[1])) / (scale * designH);
-	}
-	zoomDist = dz;
 	zoomRise = rise;
-	zoomSh = [((zbox.l + zbox.r) / 2 - cw / 2) / (cw / 2), (ch / 2 + (focal * rise) / dz - (zbox.t + zbox.b) / 2) / (ch / 2)];
-	// how far it can pan: the height of the view, at the tablet, in stone units
-	const half = (((zbox.b - zbox.t) / 2) * dz) / focal;
 	const margin = 0.035;
-	if (th / 2 + margin <= half) panTop = panBottom = tab.b + th / 2;
-	else {
-		panTop = tab.t + margin - half;
-		panBottom = tab.b - margin + half;
+	for (let i = 0; i < 4; i++) {
+		const scale = Math.min((phone ? 16 : 17.5) / fsOf[i], (zbox.r - zbox.l) / (designW * 1.08));
+		let dz = (focal * th) / (scale * designH);
+		for (let pass = 0; pass < 3; pass++) {
+			zoomEye[0] = zoomCx + dz * Math.sin(zoomAz);
+			zoomEye[1] = tab.b + th / 2 + rise;
+			zoomEye[2] = zoomCz + dz * Math.cos(zoomAz);
+			setCamera(1, 0, 0);
+			frameFor(REST);
+			onSide(0, 0, tab.t);
+			lensless(pt[0], pt[1], pt[2]);
+			const y1 = proj[1];
+			onSide(0, 0, tab.b);
+			lensless(pt[0], pt[1], pt[2]);
+			dz *= (focal * (y1 - proj[1])) / (scale * designH);
+		}
+		const o = poses[i];
+		o.dz = dz;
+		o.sx = ((zbox.l + zbox.r) / 2 - cw / 2) / (cw / 2);
+		o.sy = (ch / 2 + (focal * rise) / dz - (zbox.t + zbox.b) / 2) / (ch / 2);
+		// how far it can pan: the height of the view, at the tablet, in stone units
+		const half = (((zbox.b - zbox.t) / 2) * dz) / focal;
+		if (th / 2 + margin <= half) o.top = o.bottom = tab.b + th / 2;
+		else {
+			o.top = tab.t + margin - half;
+			o.bottom = tab.b - margin + half;
+		}
 	}
+	zoomDist = NaN;
+	usePose(1);
 	pan = panGoal = panTop;
 	zoomEye[1] = pan + rise;
 
@@ -447,19 +458,47 @@ function layout() {
 
 /**
  * Sizes the words to their tablets: everything on a side is set in em from
- * one base size, which comes down a little if any side would overflow (a very
- * short screen, or a large default font). Nothing on the stone scrolls.
+ * one base size, which comes down on a side that would overflow (a long
+ * side on a short screen, or a large default font), so the shorter sides
+ * keep their size. Nothing on the stone scrolls.
  */
+const fsOf = [14, 14, 14, 14];
 function fit() {
-	let fs = phone ? 12.5 : 14;
-	for (let pass = 0; pass < 4; pass++) {
-		root.style.setProperty('--fs', `${fs}px`);
-		let worst = 1;
-		for (const el of inners) worst = Math.max(worst, el.scrollHeight / el.clientHeight);
-		if (worst <= 1.001) break;
-		fs = Math.max(9, Math.floor((fs / worst) * 0.98 * 4) / 4);
+	const start = phone ? 13 : 14;
+	for (let i = 0; i < 4; i++) {
+		const el = inners[i];
+		let fs = start;
+		for (let pass = 0; pass < 5; pass++) {
+			el.style.setProperty('--fs', `${fs}px`);
+			const over = el.scrollHeight / el.clientHeight;
+			if (over <= 1.001) break;
+			fs = Math.max(9, Math.floor((fs / over) * 0.98 * 4) / 4);
+		}
+		fsOf[i] = fs;
 	}
-	return fs;
+}
+
+/**
+ * Moves the close-up camera toward the pose for the side in front (k = 1
+ * is all the way), as a turn while up close brings round a side whose
+ * words are set at another size. Returns whether it moved.
+ */
+function usePose(k) {
+	const o = poses[front];
+	if (zoomDist === o.dz && panTop === o.top && panBottom === o.bottom && zoomSh[0] === o.sx && zoomSh[1] === o.sy) return false;
+	zoomDist = toward(zoomDist, o.dz, k);
+	zoomSh[0] = toward(zoomSh[0], o.sx, k);
+	zoomSh[1] = toward(zoomSh[1], o.sy, k);
+	panTop = toward(panTop, o.top, k);
+	panBottom = toward(panBottom, o.bottom, k);
+	zoomEye[0] = zoomCx + zoomDist * Math.sin(zoomAz);
+	zoomEye[2] = zoomCz + zoomDist * Math.cos(zoomAz);
+	panGoal = Math.max(o.bottom, Math.min(o.top, panGoal));
+	return true;
+}
+
+function toward(a, b, k) {
+	return k >= 1 || Math.abs(b - a) < 1e-5 ? b : a + (b - a) * k;
 }
 
 const lastTf = ['', '', '', ''];
@@ -808,6 +847,8 @@ function frame(now) {
 		if (Math.abs(panGoal - pan) < 1e-4) pan = panGoal;
 		moved = true;
 	}
+	// up close, a turn brings round a side whose close-up may be another
+	if ((zoomTo || zoom > 0) && usePose(still ? 1 : 1 - Math.exp(-dt * 5))) moved = true;
 	zoomEye[1] = pan + zoomRise;
 	const away = 1 - zoom;
 	setCamera(zoom, still ? 0 : -lookX * 0.045 * away, still ? 0 : lookY * 0.12 * away);
@@ -910,7 +951,7 @@ function turn(steps) {
 	setFront(idx(target), true);
 	if (zoomTo) {
 		markProject(null);
-		panGoal = panTop;
+		panGoal = poses[front].top;
 	}
 	touch();
 }
@@ -963,7 +1004,8 @@ function zoomIn(li, push = true) {
 	syncLinks();
 	markProject(li || null);
 	if (push) history.pushState({ mono: 1 }, '', `#${SLUGS[front]}`);
-	pan = panGoal = panTop;
+	if (zoom === 0) usePose(1);
+	pan = panGoal = poses[front].top;
 	if (li) panTo(li);
 	faces[front].focus({ preventScroll: true });
 	live.textContent = `Reading ${SECTIONS[front]}. Escape to step back.`;
@@ -1214,7 +1256,11 @@ addEventListener('resize', () => {
 	if (at > 0) target = theta = -at * Q;
 	layout();
 	// the embedded face may arrive after the first layout: fit again then
-	if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit());
+	if (document.fonts && document.fonts.ready)
+		document.fonts.ready.then(() => {
+			layout();
+			touch();
+		});
 	setFront(idx(target), false);
 	// it turns into place once on arrival, which also says that it turns
 	if (!still) theta = target + 0.3;

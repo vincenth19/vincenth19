@@ -173,6 +173,7 @@ export function createRenderer(canvas, colors, maxParts) {
 		gl.uniform1f(u.uAccent, v.accent);
 		gl.uniform1f(u.uGamma, v.gamma);
 		gl.uniform1f(u.uContrast, v.contrast);
+		gl.uniform1f(u.uEdge, v.edge);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 	}
 

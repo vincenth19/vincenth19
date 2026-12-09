@@ -109,7 +109,7 @@ const v = {
 	tx: 0, ty: 0, tz: 0,
 	lx: 0, ly: 0, lz: 0,
 	kind: 0, size: null, r: 1,
-	bright: 1, accent: 0, gamma: 1.25, contrast: 1.7,
+	bright: 1, accent: 0, gamma: 1.25, contrast: 1.7, edge: 0.3,
 	bx0: 0, by0: 0, bx1: 0, by1: 0,
 };
 
