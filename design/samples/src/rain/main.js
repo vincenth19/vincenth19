@@ -171,18 +171,19 @@ const f = {
 
 function backScale(vw, vh, phone) {
 	const dpr = Math.min(window.devicePixelRatio || 1, 2);
-	const budget = phone ? 1.15e6 : 2.6e6;
+	const budget = phone ? 1.0e6 : 2.6e6;
 	return Math.max(1, Math.min(dpr, Math.sqrt(budget / (vw * vh))));
 }
 
 function layout() {
 	const vw = window.innerWidth;
 	const vh = window.innerHeight;
-	const phone = vw < 860;
+	// the same breakpoint as the stylesheet's single-column layout
+	const phone = vw < 900;
 	let W, top, D, rad, P, above;
 	if (phone) {
 		const gut = vw < 360 ? 12 : 16;
-		W = vw - gut * 2;
+		W = Math.min(vw - gut * 2, 600);
 		top = Math.round(Math.min(96, Math.max(64, vh * 0.09)));
 		D = 30;
 		rad = 3;
@@ -312,7 +313,7 @@ function measureText() {
 	}
 	const rc = panels[current].getBoundingClientRect();
 	put(2, rc.left, Math.max(rc.top, pr.top), rc.right, Math.min(rc.bottom, pr.bottom));
-	water.setText(blockList);
+	water.setText(blockList, reduce || !gl);
 }
 panelsEl.addEventListener(
 	'scroll',

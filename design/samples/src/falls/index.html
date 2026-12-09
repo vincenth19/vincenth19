@@ -12,7 +12,7 @@
 	--room: #060708;
 	--ink: #dcd9d1;
 	--muted: #8f8d87;
-	--faint: #67665f;
+	--faint: #817f79;
 	--accent: #a6c3cf;
 	/* the stone; the water's shader assumes exactly this gradient under it */
 	--face-top: #17181b;
@@ -87,7 +87,7 @@ body {
 	background: var(--accent); opacity: 0; transform: scale(0.4);
 	transition: opacity 0.4s ease, transform 0.4s ease;
 }
-.tab:hover { color: var(--muted); }
+.tab:hover { color: #b4b1aa; }
 .tab[aria-selected="true"] { color: var(--ink); }
 .tab[aria-selected="true"]::before { opacity: 0.9; transform: none; }
 
@@ -96,6 +96,10 @@ body {
 	overflow-y: auto; overscroll-behavior: contain;
 	scrollbar-width: thin; scrollbar-color: #34363a transparent;
 	margin: -4px -8px; padding: 4px 8px;
+}
+.panels.more {
+	-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
+	mask-image: linear-gradient(180deg, #000 calc(100% - 44px), transparent);
 }
 .panel[hidden] { display: none; }
 .panel:focus-visible { outline: none; }

@@ -215,7 +215,7 @@ void main() {
 	if (front && vPhi > 0.0) ao *= 1.0 - 0.20 * sin(min(vPhi, 3.1416));
 	vec3 c = paper(vUV, front ? uSeedF : uSeedB) * lit * ao * falloff(vW.xy) * edgeDark(vUV, uSize);
 	// once the sheet is up off the page, with light behind it, the other side shows through a little
-	c *= 1.0 - 0.04 * through * smoothstep(2.0, 40.0, vH);
+	c *= 1.0 - 0.028 * through * smoothstep(2.0, 40.0, vH);
 	c = mix(c, ink.rgb * mix(1.0, lit * ao, 0.7), ink.a);
 	// a broad, low sheen where the roll turns towards the lamp
 	vec3 hv = normalize(uL + V);

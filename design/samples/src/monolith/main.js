@@ -1,201 +1,176 @@
-import { FRAG, VERT } from './shader.js';
+import { frag, PFRAG, PVERT, VERT } from './shader.js';
 
 /*
- * Sample 1 · Monolith. The stone is the page. Each of its four sides carries
- * one section, as real text laid onto a polished tablet cut into the side: the
- * text is HTML, placed with a matrix3d computed from the same camera that
- * draws the stone, so it turns and foreshortens with it and stays sharp.
- * Turning the stone (drag, swipe, the arrows, the arrow keys or the names
- * under it) changes section; tapping the side that faces you takes the camera
- * up to it, square-on, to read it and use its links.
+ * Sample 1 · Monolith. A tall jade stone whose point stands at the top of the
+ * page and whose body runs down past the foot of the screen for as long as
+ * there is anything to read. Each of its four sides is one section, cut into
+ * the stone as a column of words: real HTML, each block of it laid onto the
+ * side with a matrix3d made from the same camera that draws the stone, so it
+ * sits in the stone's perspective and stays sharp and selectable.
+ *
+ * The page scrolls natively: it is as tall as the side you are reading, and
+ * the camera goes down the stone as you scroll. The camera looks a little up
+ * the stone and stands a little to one side, so one side shows in depth while
+ * the lines on the face stay level. Turning the stone (a sideways drag or
+ * swipe, the arrows, the arrow keys, the names) brings the next side round.
+ * Opening Super Space cuts its page into the stone in place of the list.
  */
 
 const Q = Math.PI / 2;
 const SECTIONS = ['Projects', 'Writing', 'Resume', 'Contact'];
 const SLUGS = ['projects', 'writing', 'resume', 'contact'];
+const ART_HASH = '#projects/super-space';
 
-/**
- * The stone's proportions. Its sides are one unit wide (W is half that); the
- * tablet is the polished field on each side (half width, bottom, and the gap
- * left above it). `rest` is how far it stands turned from square, `dist` and
- * `eye` are where the camera stands, and `design` bounds the tablet's width in
- * CSS px, so text is laid out at about the size it is shown.
- */
-const SHAPES = {
-	wide: { W: 0.5, H: 1.32, P: 0.27, tw: 0.43, tb: 0.1, tt: 0.085, rest: -0.29, dist: 8.5, eye: -0.32, design: [270, 440], mag: 1 },
-	tall: { W: 0.5, H: 1.78, P: 0.27, tw: 0.445, tb: 0.085, tt: 0.07, rest: -0.22, dist: 9, eye: -0.4, design: [240, 330], mag: 1.02 },
-};
+/* ---------------------------------------------------------------- the stone */
+
+// Its sides are one unit wide and stand from minus infinity up to the
+// shoulder (y = 0, give or take); the cap rises P above that, to a point a
+// little off-true. Every corner of the shoulder is at its own height.
+const W = 0.5;
+const P = 0.64;
+const SHOULDER = [0.0, 0.013, 0.004, -0.009]; // the corner between side i and i + 1
+const APEX = [0.034, P, -0.022];
+const CONTENT_TOP = -0.115; // where the words begin, under the shoulder
+const NX = [0, 1, 0, -1];
+const NZ = [1, 0, -1, 0];
+
+const planes = new Float32Array(80); // 4 sides, 4 roof planes, 12 chamfers
+const edges = new Float32Array(48);
+const corners = [];
+
+function norm(v) {
+	const l = Math.hypot(v[0], v[1], v[2]);
+	return [v[0] / l, v[1] / l, v[2] / l];
+}
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function setPlane(i, n, d) {
+	planes[i * 4] = n[0];
+	planes[i * 4 + 1] = n[1];
+	planes[i * 4 + 2] = n[2];
+	planes[i * 4 + 3] = d;
+}
+
+function buildStone() {
+	const sides = [];
+	for (let i = 0; i < 4; i++) {
+		sides.push([NX[i], 0, NZ[i]]);
+		setPlane(i, sides[i], W);
+	}
+	for (let i = 0; i < 4; i++) {
+		const j = (i + 1) % 4;
+		corners[i] = [W * (NX[i] + NX[j]), SHOULDER[i], W * (NZ[i] + NZ[j])];
+	}
+	const roofs = [];
+	for (let i = 0; i < 4; i++) {
+		const a = corners[(i + 3) % 4];
+		const b = corners[i];
+		const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+		const e2 = [APEX[0] - a[0], APEX[1] - a[1], APEX[2] - a[2]];
+		const n = norm([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]);
+		roofs.push(n);
+		setPlane(4 + i, n, dot3(n, b));
+	}
+	// the chamfers that break each edge: the upright edges, the shoulders, the hips
+	for (let i = 0; i < 4; i++) {
+		const j = (i + 1) % 4;
+		let n = norm([sides[i][0] + sides[j][0], 0, sides[i][2] + sides[j][2]]);
+		setPlane(8 + i, n, dot3(n, corners[i]));
+		edges.set([0, 1, 0, 3.1 + i * 13.7], i * 4);
+		n = norm([sides[i][0] + roofs[i][0], sides[i][1] + roofs[i][1], sides[i][2] + roofs[i][2]]);
+		setPlane(12 + i, n, dot3(n, corners[i]));
+		edges.set([NZ[i], 0, -NX[i], 41.3 + i * 7.9], (4 + i) * 4);
+		n = norm([roofs[i][0] + roofs[j][0], roofs[i][1] + roofs[j][1], roofs[i][2] + roofs[j][2]]);
+		setPlane(16 + i, n, dot3(n, APEX));
+		edges.set([0, 1, 0, 77.7 + i * 5.3], (8 + i) * 4);
+	}
+}
+buildStone();
+
+/* ---------------------------------------------------------------- the page */
 
 const $ = (s) => document.querySelector(s);
-const body = document.body;
 const root = document.documentElement;
-const world = $('.world');
-// focus can scroll even a clipped box to show a link; the camera does that here
-world.addEventListener('scroll', () => world.scrollTop = world.scrollLeft = 0);
+const world = $('#world');
 const canvas = $('#stone');
+const idEl = $('#id');
+const spacer = $('#spacer');
 const faces = [...document.querySelectorAll('.face')];
-const inners = faces.map((f) => f.querySelector('.inner'));
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 const prevBtn = $('.turn.prev');
 const nextBtn = $('.turn.next');
-const backBtn = $('.back');
 const live = $('#live');
-const projectItems = [...faces[0].querySelectorAll('.work > li')];
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 let still = motion.matches;
-const stacked = matchMedia('(max-width: 759px), (max-aspect-ratio: 4/5)');
-const fine = matchMedia('(hover: hover) and (pointer: fine)');
+const narrow = matchMedia('(max-width: 759px), (max-aspect-ratio: 4/5)');
 
-/* ------------------------------------------------------------------ state */
-
-let S = SHAPES.wide;
-let W = 0.5;
-let H = 1.3;
-let P = 0.33;
-let REST = -0.29;
-const tab = { x: 0.43, b: 0.1, t: 1.2 };
-
-let theta = 0; // how far the stone has turned (radians); side i faces you at -i * Q
-let omega = 0;
-let target = 0;
-let front = 0; // the side the stone is turning to, or resting on
-
-let dragging = false;
-let down = null; // the pointer that went down, until it is a drag or a tap
-let dragTheta0 = 0;
-let lastX = 0;
-let lastT = 0;
-let velX = 0;
-let perPx = 0.004; // radians per px of drag
-
-let zoomTo = 0; // 1 while reading a side up close
-let zoomFrom = 0;
-let zoomT0 = 0;
-let zoom = 0; // eased 0..1
-const ZOOM_DUR = 1.15;
-let zoomDist = 1;
-let zoomRise = 0.05;
-// each side's close-up (its words may be set at their own size), and the
-// camera's reach across the stone (cx, cz) that they are measured from
-const poses = [0, 1, 2, 3].map(() => ({ dz: 1, sx: 0, sy: 0, top: 0, bottom: 0 }));
-let zoomCx = 0;
-let zoomCz = 0;
-let pan = 0; // up close: the height on the tablet the camera is level with
-let panGoal = 0;
-let panTop = 0;
-let panBottom = 0;
-let panDragging = false;
-
-let pointerX = 0; // -1..1, a little parallax with a mouse
-let pointerY = 0;
-let lookX = 0;
-let lookY = 0;
-
-let glintAt = 3.2; // seconds; the first one comes soon
-let glint = 0;
-const GLINT_LEN = 2.8;
-
-const idx = (a) => ((Math.round(-a / Q) % 4) + 4) % 4;
-
-/* ---------------------------------------------------------------- shape */
-
-const planes = new Float32Array(36);
-function buildPlanes() {
-	for (let i = 0; i < 4; i++) {
-		const sx = Math.round(Math.sin(i * Q));
-		const sz = Math.round(Math.cos(i * Q));
-		planes[i * 4] = sx;
-		planes[i * 4 + 1] = 0;
-		planes[i * 4 + 2] = sz;
-		planes[i * 4 + 3] = W;
-		const nx = sx * P;
-		const ny = W;
-		const nz = sz * P;
-		const l = Math.hypot(nx, ny, nz);
-		const o = 16 + i * 4;
-		planes[o] = nx / l;
-		planes[o + 1] = ny / l;
-		planes[o + 2] = nz / l;
-		planes[o + 3] = (ny / l) * (H + P);
-	}
-	planes[32] = 0;
-	planes[33] = -1;
-	planes[34] = 0;
-	planes[35] = 0;
-}
-
-// a point on side i, in the stone's own frame: across (u) and up (y)
-const pt = new Float64Array(3);
-function onSide(i, u, y) {
-	const nx = Math.round(Math.sin(i * Q));
-	const nz = Math.round(Math.cos(i * Q));
-	// across runs left to right as you face the side
-	pt[0] = nx * W + nz * u;
-	pt[1] = y;
-	pt[2] = nz * W - nx * u;
-	return pt;
-}
+// every inscription, and the blocks it is cut as
+const inscriptions = [...document.querySelectorAll('.ins')].map((el) => ({
+	el,
+	face: +el.closest('.face').dataset.i,
+	id: el.dataset.ins,
+	height: 0,
+	blocks: [...el.querySelectorAll('.b')].map((b) => ({
+		el: b,
+		bx: 0,
+		by: 0,
+		w: 1,
+		h: 1,
+		rows: [],
+		tf: '',
+		parked: false,
+		fall: 0,
+		clip: '',
+		mask: -1,
+	})),
+}));
+const byFace = [0, 1, 2, 3].map((i) => inscriptions.filter((s) => s.face === i));
+const listIns = inscriptions.find((s) => s.id === 'list');
+const artIns = inscriptions.find((s) => s.id === 'super-space');
+let art = false; // Super Space is cut into side 0 in place of the list
+const shownOn = (i) => (i === 0 ? (art ? artIns : listIns) : byFace[i][0]);
 
 /* ---------------------------------------------------------------- camera */
 
-// world space: where the eye is, which way it looks (always level, so the
-// stone's sides stay upright, as with a shift lens), and the lens shift
+// how the stone is seen: the camera's distance from the face (D, in side
+// widths), how far it looks up (tilt), how far to the right it stands (camX),
+// the margin of the words on the face (m), and where the point sits on screen
+const LOOK = {
+	wide: { D: 2.45, tilt: 0.2, camX: 0.86, m: 0.085, fs: 15.5, apexY: 62, readY: 0.5, bar: 0 },
+	tall: { D: 2.75, tilt: 0.19, camX: 0.93, m: 0.064, fs: 15, apexY: 94, readY: 0.47, bar: 74 },
+};
+let L = LOOK.wide;
+let phone = false;
+
+let tilt = 0.2;
+let D = 2.5;
+let camX = 0.86;
+let ppu = 600; // CSS px per stone unit across the face at the reading line
+let uy = 1 / 600; // stone units per design px down the face
+let U0 = -0.4; // where the column of words starts across the face
+let focal = 1000;
+let ppx = 0; // the principal point, CSS px
+let ppy = 0;
+let skew = 0;
+let camY0 = 0; // camera height with the page at the top
+let col = 500;
+let vw = 1;
+let vh = 1;
+let bar = 0;
+let frontL = 0; // the face's left edge on screen, and the stone's right edge
+let stoneR = 0;
+
 const eye = new Float64Array(3);
-let camAz = 0;
-let shX = 0;
-let shY = 0;
-let focal = 1000; // CSS px
 const fwd = new Float64Array(3);
-const right = new Float64Array(3);
-const up = new Float64Array([0, 1, 0]);
-const light = new Float64Array(3);
-const spot = new Float64Array(3);
-const fill = new Float64Array([Math.sin(1.0) * 0.96, 0.28, Math.cos(1.0) * 0.96]);
-// the same, in the stone's frame
+const up = new Float64Array(3);
+const right = new Float64Array([1, 0, 0]);
+const lightW = norm([-0.78, 0.5, 0.36]);
 const camL = new Float32Array(3);
 const fwdL = new Float32Array(3);
 const rightL = new Float32Array(3);
 const upL = new Float32Array(3);
 const lightL = new Float32Array(3);
-const spotL = new Float32Array(3);
-const fillL = new Float32Array(3);
 const glintL = new Float32Array(3);
-
-// the two poses the camera moves between
-const restEye = new Float64Array(3);
-const zoomEye = new Float64Array(3);
-let restSh = [0, 0];
-let zoomSh = [0, 0];
-let zoomAz = 0;
-
-function setCamera(z, orbit, rise) {
-	for (let k = 0; k < 3; k++) eye[k] = restEye[k] + (zoomEye[k] - restEye[k]) * z;
-	camAz = zoomAz * z;
-	shX = restSh[0] + (zoomSh[0] - restSh[0]) * z;
-	shY = restSh[1] + (zoomSh[1] - restSh[1]) * z;
-	// the mouse moves the eye a little round the stone and up or down
-	if (orbit) {
-		const c = Math.cos(orbit);
-		const s = Math.sin(orbit);
-		const x = eye[0];
-		const zz = eye[2];
-		eye[0] = c * x + s * zz;
-		eye[2] = -s * x + c * zz;
-		camAz += orbit;
-	}
-	if (rise) {
-		eye[1] += rise;
-		// keep the stone where it was on screen
-		shY += (rise * focal) / (restEye[2] * (ch / 2));
-	}
-	fwd[0] = -Math.sin(camAz);
-	fwd[1] = 0;
-	fwd[2] = -Math.cos(camAz);
-	right[0] = Math.cos(camAz);
-	right[1] = 0;
-	right[2] = -Math.sin(camAz);
-}
 
 function rotY(src, a, dst) {
 	const c = Math.cos(a);
@@ -207,15 +182,16 @@ function rotY(src, a, dst) {
 	dst[2] = -s * x + c * z;
 }
 
-/** Puts the camera and lamp into the stone's frame for a given turn. */
-function frameFor(yaw) {
+/** The camera at height y, with the stone turned by yaw, in the stone's frame. */
+function setCamera(y, yaw) {
+	eye[0] = camX;
+	eye[1] = y;
+	eye[2] = W + D;
 	rotY(eye, -yaw, camL);
 	rotY(fwd, -yaw, fwdL);
 	rotY(right, -yaw, rightL);
 	rotY(up, -yaw, upL);
-	rotY(light, -yaw, lightL);
-	rotY(spot, -yaw, spotL);
-	rotY(fill, -yaw, fillL);
+	rotY(lightW, -yaw, lightL);
 }
 
 /** A point in the stone's frame to the screen, in CSS px (y down). Returns its depth. */
@@ -225,346 +201,220 @@ function project(x, y, z) {
 	const vy = y - camL[1];
 	const vz = z - camL[2];
 	const d = vx * fwdL[0] + vy * fwdL[1] + vz * fwdL[2];
-	const xr = vx * rightL[0] + vy * rightL[1] + vz * rightL[2];
-	const yu = vx * upL[0] + vy * upL[1] + vz * upL[2];
-	proj[0] = cw / 2 + (focal * xr) / d + (cw / 2) * shX;
-	proj[1] = ch / 2 - (focal * yu) / d - (ch / 2) * shY;
+	const Y = ppy - (focal * (vx * upL[0] + vy * upL[1] + vz * upL[2])) / d;
+	proj[0] = ppx + (focal * (vx * rightL[0] + vy * rightL[1] + vz * rightL[2])) / d + skew * (Y - ppy);
+	proj[1] = Y;
 	return d;
 }
 
-/** The same, before the lens: x / depth and y / depth. */
-function lensless(x, y, z) {
-	const vx = x - camL[0];
-	const vy = y - camL[1];
-	const vz = z - camL[2];
-	const d = vx * fwdL[0] + vy * fwdL[1] + vz * fwdL[2];
-	proj[0] = (vx * rightL[0] + vy * rightL[1] + vz * rightL[2]) / d;
-	proj[1] = (vx * upL[0] + vy * upL[1] + vz * upL[2]) / d;
+// a point on side i, in the stone's frame: across (u) and up (y)
+const pt = new Float64Array(3);
+function onSide(i, u, y, out = 0) {
+	pt[0] = NX[i] * (W + out) + NZ[i] * u;
+	pt[1] = y;
+	pt[2] = NZ[i] * (W + out) - NX[i] * u;
+	return pt;
+}
+/** A point of a side's words (design px from the top left of its column) in the stone's frame. */
+function wordsAt(i, x, y, out = 0) {
+	return onSide(i, U0 + x / ppu, CONTENT_TOP - y * uy, out);
 }
 
-/** Which plane of the solid a screen point (CSS px) lands on, or -1. */
-function pick(cx, cy) {
-	const a = (cx - cw / 2 - (cw / 2) * shX) / focal;
-	const b = (ch / 2 - (ch / 2) * shY - cy) / focal;
-	const dx = fwdL[0] + a * rightL[0] + b * upL[0];
-	const dy = fwdL[1] + a * rightL[1] + b * upL[1];
-	const dz = fwdL[2] + a * rightL[2] + b * upL[2];
-	let tin = -1e9;
-	let tout = 1e9;
-	let face = -1;
-	for (let i = 0; i < 9; i++) {
-		const o = i * 4;
-		const dn = planes[o] * dx + planes[o + 1] * dy + planes[o + 2] * dz;
-		const num = planes[o + 3] - (planes[o] * camL[0] + planes[o + 1] * camL[1] + planes[o + 2] * camL[2]);
-		if (dn < 0) {
-			const t = num / dn;
-			if (t > tin) {
-				tin = t;
-				face = i;
-			}
-		} else if (dn > 0) tout = Math.min(tout, num / dn);
-		else if (num < 0) return -1;
-	}
-	return tin <= tout && tin > 0 ? face : -1;
+/** How far above the camera a point of the face sits when it shows at screen height Y (CSS px). */
+function heightFor(Y) {
+	const a = (ppy - Y) / focal;
+	const s = Math.sin(tilt);
+	const c = Math.cos(tilt);
+	return (D * (s + a * c)) / (c - a * s);
 }
 
 /* ---------------------------------------------------------------- layout */
 
-let phone = false;
-let cw = 1; // the canvas, in CSS px (a little larger than the screen)
-let ch = 1;
-let rw = 1; // render size, px
-let rh = 1;
 let pxCss = 2; // one render pixel, in CSS px
-let designW = 360;
-let designH = 500;
+let rw = 1;
+let rh = 1;
 
-const LIGHT = { az: -0.78, el: 0.5, dist: 4.4 };
-
-function layout() {
-	phone = stacked.matches;
-	S = phone ? SHAPES.tall : SHAPES.wide;
-	W = S.W;
-	H = S.H;
-	P = S.P;
-	REST = S.rest;
-	tab.x = S.tw;
-	tab.b = S.tb;
-	tab.t = H - S.tt;
-	buildPlanes();
-
-	const vw = innerWidth;
-	const vh = innerHeight;
-	// one dither pixel is about 2 CSS px (1.5 on a phone) and a whole number of
-	// device pixels, so it stays crisp when the browser scales it up; the
-	// render is that coarse at any pixel ratio, far under a 2x canvas
-	const dpr = window.devicePixelRatio || 1;
+function sizeCanvas() {
+	// one dither pixel is about 2 CSS px (1.5 on a phone) and a whole number
+	// of device pixels, so it stays crisp when the browser scales it up
+	const dpr = Math.min(window.devicePixelRatio || 1, 2);
 	const dev = Math.max(1, Math.round((phone ? 1.5 : 2) * dpr - 0.01));
 	pxCss = dev / dpr;
 	rw = Math.ceil(vw / pxCss);
 	rh = Math.ceil(vh / pxCss);
-	cw = rw * pxCss;
-	ch = rh * pxCss;
 	canvas.width = rw;
 	canvas.height = rh;
-	canvas.style.width = `${cw}px`;
-	canvas.style.height = `${ch}px`;
+	canvas.style.width = `${rw * pxCss}px`;
+	canvas.style.height = `${rh * pxCss}px`;
+}
 
-	// the lamp: low, in front and to the left
-	light[0] = LIGHT.dist * Math.cos(LIGHT.el) * Math.sin(LIGHT.az);
-	light[1] = H * 0.6 + LIGHT.dist * Math.sin(LIGHT.el);
-	light[2] = LIGHT.dist * Math.cos(LIGHT.el) * Math.cos(LIGHT.az);
-	spot[0] = -light[0];
-	spot[1] = H * 0.45 - light[1];
-	spot[2] = -light[2];
-	const sl = Math.hypot(spot[0], spot[1], spot[2]);
-	spot[0] /= sl;
-	spot[1] /= sl;
-	spot[2] /= sl;
+function layout() {
+	phone = narrow.matches;
+	L = phone ? LOOK.tall : LOOK.wide;
+	vw = innerWidth;
+	vh = innerHeight;
+	bar = L.bar;
+	tilt = L.tilt;
+	D = L.D;
+	camX = L.camX;
+	fwd[0] = 0;
+	fwd[1] = Math.sin(tilt);
+	fwd[2] = -Math.cos(tilt);
+	up[0] = 0;
+	up[1] = Math.cos(tilt);
+	up[2] = Math.sin(tilt);
 
-	// where the stone may stand: under the name, over its section names
-	const box = phone
-		? { l: 12, r: vw - 12, t: 70, b: vh - 98 }
-		: { l: 40, r: vw - 40, t: Math.max(54, vh * 0.065), b: vh - Math.max(86, vh * 0.1) };
+	// the face's width where you read: most of a phone, a calm column on a desk
+	const sideFrac = (camX - W) / (D + 1);
+	if (phone) ppu = Math.round((vw - 26) / (1 + sideFrac));
+	else ppu = Math.round(Math.min(660, Math.max(480, vw * 0.42, Math.min(vw - 300, 560))));
+	const total = ppu * (1 + sideFrac);
+	frontL = phone ? 12 : Math.round((vw - total) / 2);
+	stoneR = frontL + total;
+	focal = (ppu * D) / Math.cos(tilt);
+	uy = 1 / (ppu * Math.cos(tilt));
+	U0 = -W + L.m;
+	col = Math.round((1 - 2 * L.m) * ppu);
+	ppx = frontL + (W + camX) * ppu;
+	ppy = Math.round(L.readY * (vh - bar));
+	skew = (camX * Math.sin(tilt)) / D;
+	root.style.setProperty('--col', `${col}px`);
+	root.style.setProperty('--fs', `${L.fs}px`);
+	root.style.setProperty('--bar', `${bar}px`);
 
-	// rest: the camera looks level at the stone from in front and above
-	restEye[0] = 0;
-	restEye[1] = H + S.eye;
-	restEye[2] = S.dist;
-	zoomEye.set(restEye);
-	zoomAz = 0;
-	restSh = [0, 0];
-	zoomSh = [0, 0];
-	setCamera(0, 0, 0);
-	frameFor(REST);
-	let x0 = 1e9;
-	let x1 = -1e9;
-	let y0 = 1e9;
-	let y1 = -1e9;
-	const grow = (x, y, z) => {
-		lensless(x, y, z);
-		x0 = Math.min(x0, proj[0]);
-		x1 = Math.max(x1, proj[0]);
-		y0 = Math.min(y0, proj[1]);
-		y1 = Math.max(y1, proj[1]);
-	};
-	for (const sx of [-W, W]) for (const sz of [-W, W]) for (const sy of [0, H]) grow(sx, sy, sz);
-	grow(0, H + P, 0);
-	focal = Math.min((box.r - box.l) / (x1 - x0), (box.b - box.t) / (y1 - y0));
-	restSh = [
-		((box.l + box.r) / 2 - cw / 2 - (focal * (x0 + x1)) / 2) / (cw / 2),
-		(ch / 2 - (focal * (y0 + y1)) / 2 - (box.t + box.b) / 2) / (ch / 2),
-	];
+	// the camera height that puts the point of the stone near the top
+	let lo = -20;
+	let hi = 20;
+	for (let k = 0; k < 60; k++) {
+		const mid = (lo + hi) / 2;
+		setCamera(mid, 0);
+		project(0, P, 0);
+		if (proj[1] < L.apexY) lo = mid;
+		else hi = mid;
+	}
+	camY0 = (lo + hi) / 2;
 
-	// the tablet's size as text is laid out on it: about its size at rest
-	setCamera(0, 0, 0);
-	frameFor(REST);
-	onSide(0, 0, tab.t);
+	sizeCanvas();
+	measure();
+	sizePage();
+
+	// the names of the sides and the arrows: beside the stone where you read
+	root.style.setProperty('--nav-y', `${ppy}px`);
+	root.style.setProperty('--arrow-y', `${ppy}px`);
+	root.style.setProperty('--arrow-l', `${Math.max(30, frontL - 58)}px`);
+	root.style.setProperty('--arrow-r', `${Math.min(vw - 30, stoneR + 50)}px`);
+	perPx = Q / Math.max(160, ppu * 1.1);
+	makeArrows();
+	for (const s of inscriptions) for (const b of s.blocks) b.tf = '';
+	dirty = true;
+}
+
+/**
+ * Where each block of words sits in its column, and its lines (for cutting
+ * it in line by line), measured flat, before it is laid on the stone.
+ */
+const range = document.createRange();
+function measure() {
+	world.classList.add('measuring');
+	const unhid = [];
+	for (const s of inscriptions)
+		if (s.el.hidden) {
+			s.el.hidden = false;
+			unhid.push(s);
+		}
+	for (const s of inscriptions) {
+		const base = s.el.getBoundingClientRect();
+		s.height = s.el.offsetHeight;
+		for (const b of s.blocks) {
+			const r = b.el.getBoundingClientRect();
+			b.bx = r.left - base.left;
+			b.by = r.top - base.top;
+			b.w = Math.max(1, r.width);
+			b.h = Math.max(1, r.height);
+			const lines = [];
+			const walk = document.createTreeWalker(b.el, NodeFilter.SHOW_TEXT);
+			for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+				if (!n.nodeValue.trim()) continue;
+				range.selectNodeContents(n);
+				for (const c of range.getClientRects()) {
+					if (c.width < 1) continue;
+					lines.push([c.top - r.top, c.bottom - r.top, c.left - r.left, c.right - r.left]);
+				}
+			}
+			lines.sort((a, c) => a[0] - c[0]);
+			const rows = [];
+			for (const l of lines) {
+				const last = rows[rows.length - 1];
+				if (last && l[0] < last[1] - 3) {
+					last[0] = Math.min(last[0], l[0]);
+					last[1] = Math.max(last[1], l[1]);
+					last[2] = Math.min(last[2], l[2]);
+					last[3] = Math.max(last[3], l[3]);
+				} else rows.push(l.slice());
+			}
+			b.rows = rows;
+		}
+	}
+	for (const s of unhid) s.el.hidden = true;
+	world.classList.remove('measuring');
+}
+
+/* ---------------------------------------------------------------- scroll */
+
+let sMax = 0;
+let camOff = 0; // the camera eases back up the stone after a turn
+let camVel = 0;
+let lastS = -1;
+
+/** The page is as tall as the words on the side in front need, and no taller. */
+function sizePage() {
+	const s = shownOn(front);
+	const endY = CONTENT_TOP - (s.height + 24) * uy;
+	// the last words come to rest a little under the middle of the screen
+	const camEnd = endY - heightFor((vh - bar) * 0.7);
+	sMax = Math.max(0, Math.round((camY0 - camEnd) / uy));
+	spacer.style.height = `${vh + sMax}px`;
+}
+
+const scrollNow = () => Math.min(sMax, Math.max(0, window.scrollY));
+
+/** Back to the top of the side: the page jumps, the camera glides. */
+function toTop() {
+	const from = camY0 - scrollNow() * uy + camOff;
+	sizePage();
+	if (window.scrollY !== 0) window.scrollTo(0, 0);
+	lastS = -1;
+	camOff = still ? 0 : from - camY0;
+	camVel = 0;
+}
+
+/** Scrolls so a block of words sits on the reading line, if it is not comfortably in view. */
+function bringIntoView(b) {
+	const yb = CONTENT_TOP - (b.by + Math.min(b.h, vh * 0.4) / 2) * uy;
+	setCamera(camY0 - scrollNow() * uy + camOff, theta);
+	const i = front;
+	wordsAt(i, 0, b.by);
 	project(pt[0], pt[1], pt[2]);
 	const top = proj[1];
-	onSide(0, 0, tab.b);
+	wordsAt(i, 0, b.by + b.h);
 	project(pt[0], pt[1], pt[2]);
-	const aspect = (tab.t - tab.b) / (2 * tab.x);
-	designW = Math.round(Math.min(S.design[1], Math.max(S.design[0], (proj[1] - top) / aspect / S.mag)));
-	designH = Math.round(designW * aspect);
-	const pad = Math.round(designW * (phone ? 0.07 : 0.075));
-	root.style.setProperty('--pad-x', `${pad}px`);
-	root.style.setProperty('--pad-y', `${Math.round(pad * 1.05)}px`);
-	for (const f of faces) {
-		f.style.width = `${designW}px`;
-		f.style.height = `${designH}px`;
-	}
-	fit();
-
-	// up close: square-on to the side (a breath to its right, so it is still
-	// a solid), between the black bars that come in with it, near enough that
-	// its words are a comfortable size to read; if the tablet is then taller
-	// than the screen, the camera moves down it as you scroll
-	// a whole number of render pixels, so the bars meet the stone on a pixel edge
-	const bar = Math.round((phone ? 52 : vh < 560 ? 36 : 48) / pxCss) * pxCss;
-	root.style.setProperty('--bar', `${bar}px`);
-	const zbox = phone
-		? { l: 10, r: vw - 10, t: bar + 8, b: vh - bar - 8 }
-		: { l: 24, r: vw - 24, t: bar + 16, b: vh - bar - 16 };
-	zoomAz = REST + (phone ? 0.035 : 0.055);
-	const th = tab.t - tab.b;
-	zoomCx = W * Math.sin(REST);
-	zoomCz = W * Math.cos(REST);
-	const rise = 0.05;
-	zoomRise = rise;
-	const margin = 0.035;
-	for (let i = 0; i < 4; i++) {
-		const scale = Math.min((phone ? 16 : 17.5) / fsOf[i], (zbox.r - zbox.l) / (designW * 1.08));
-		let dz = (focal * th) / (scale * designH);
-		for (let pass = 0; pass < 3; pass++) {
-			zoomEye[0] = zoomCx + dz * Math.sin(zoomAz);
-			zoomEye[1] = tab.b + th / 2 + rise;
-			zoomEye[2] = zoomCz + dz * Math.cos(zoomAz);
-			setCamera(1, 0, 0);
-			frameFor(REST);
-			onSide(0, 0, tab.t);
-			lensless(pt[0], pt[1], pt[2]);
-			const y1 = proj[1];
-			onSide(0, 0, tab.b);
-			lensless(pt[0], pt[1], pt[2]);
-			dz *= (focal * (y1 - proj[1])) / (scale * designH);
-		}
-		const o = poses[i];
-		o.dz = dz;
-		o.sx = ((zbox.l + zbox.r) / 2 - cw / 2) / (cw / 2);
-		o.sy = (ch / 2 + (focal * rise) / dz - (zbox.t + zbox.b) / 2) / (ch / 2);
-		// how far it can pan: the height of the view, at the tablet, in stone units
-		const half = (((zbox.b - zbox.t) / 2) * dz) / focal;
-		if (th / 2 + margin <= half) o.top = o.bottom = tab.b + th / 2;
-		else {
-			o.top = tab.t + margin - half;
-			o.bottom = tab.b - margin + half;
-		}
-	}
-	zoomDist = NaN;
-	usePose(1);
-	pan = panGoal = panTop;
-	zoomEye[1] = pan + rise;
-
-	// the arrows: beside the stone on a wide screen, beside the names on a phone
-	setCamera(0, 0, 0);
-	frameFor(REST);
-	let sx0 = 1e9;
-	let sx1 = -1e9;
-	let foot = -1e9;
-	for (const sx of [-W, W])
-		for (const sz of [-W, W]) {
-			project(sx, H * 0.42, sz);
-			sx0 = Math.min(sx0, proj[0]);
-			sx1 = Math.max(sx1, proj[0]);
-			project(sx, 0, sz);
-			foot = Math.max(foot, proj[1]);
-		}
-	const navY = phone ? vh - 76 : Math.min(vh - 62, foot + 22);
-	root.style.setProperty('--nav-y', `${navY}px`);
-	if (!phone) {
-		project(0, H * 0.42, W);
-		root.style.setProperty('--arrow-y', `${proj[1]}px`);
-		root.style.setProperty('--arrow-l', `${sx0 - 46}px`);
-		root.style.setProperty('--arrow-r', `${sx1 + 46}px`);
-	}
-	perPx = Q / Math.max(140, (sx1 - sx0) * 1.25);
-	makeArrows();
-	dirty = true;
+	if (top > 40 && proj[1] < vh - bar - 40) return;
+	const camY = yb - D * Math.tan(tilt);
+	const s = Math.min(sMax, Math.max(0, (camY0 - camY) / uy));
+	window.scrollTo({ top: s, behavior: still ? 'instant' : 'smooth' });
 }
 
 /* ---------------------------------------------------------------- the words on the stone */
 
-/**
- * Sizes the words to their tablets: everything on a side is set in em from
- * one base size, which comes down on a side that would overflow (a long
- * side on a short screen, or a large default font), so the shorter sides
- * keep their size. Nothing on the stone scrolls.
- */
-const fsOf = [14, 14, 14, 14];
-function fit() {
-	const start = phone ? 13 : 14;
-	for (let i = 0; i < 4; i++) {
-		const el = inners[i];
-		let fs = start;
-		el.style.setProperty('--fs', `${fs}px`);
-		// first the space between things closes up a little, then the type comes down
-		for (const air of [1, 0.8, 0.62]) {
-			el.style.setProperty('--air', String(air));
-			if (overflow(el) <= 1.001) break;
-		}
-		for (let pass = 0; pass < 5; pass++) {
-			const over = overflow(el);
-			if (over <= 1.001) break;
-			fs = Math.max(9, Math.floor((fs / over) * 0.98 * 4) / 4);
-			el.style.setProperty('--fs', `${fs}px`);
-		}
-		fsOf[i] = fs;
-	}
-}
-
-/** How far a side's words run past its tablet, bottom margin included (1 = exactly fits). */
-function overflow(el) {
-	const last = el.lastElementChild;
-	const pad = parseFloat(getComputedStyle(el).paddingBottom) || 0;
-	return (last.offsetTop + last.offsetHeight + pad) / el.clientHeight;
-}
-
-/**
- * Moves the close-up camera toward the pose for the side in front (k = 1
- * is all the way), as a turn while up close brings round a side whose
- * words are set at another size. Returns whether it moved.
- */
-function usePose(k) {
-	const o = poses[front];
-	if (zoomDist === o.dz && panTop === o.top && panBottom === o.bottom && zoomSh[0] === o.sx && zoomSh[1] === o.sy) return false;
-	zoomDist = toward(zoomDist, o.dz, k);
-	zoomSh[0] = toward(zoomSh[0], o.sx, k);
-	zoomSh[1] = toward(zoomSh[1], o.sy, k);
-	panTop = toward(panTop, o.top, k);
-	panBottom = toward(panBottom, o.bottom, k);
-	zoomEye[0] = zoomCx + zoomDist * Math.sin(zoomAz);
-	zoomEye[2] = zoomCz + zoomDist * Math.cos(zoomAz);
-	panGoal = Math.max(o.bottom, Math.min(o.top, panGoal));
-	return true;
-}
-
-function toward(a, b, k) {
-	return k >= 1 || Math.abs(b - a) < 1e-5 ? b : a + (b - a) * k;
-}
-
-const lastTf = ['', '', '', ''];
-const lastOp = [-1, -1, -1, -1];
-const lastVis = [null, null, null, null];
 const q = new Float64Array(8);
+const f6 = (v) => (Math.abs(v) < 5e-10 ? '0' : v.toFixed(6));
+const f9 = (v) => (Math.abs(v) < 5e-13 ? '0' : v.toPrecision(7));
 
 /**
- * Lays each side's tablet of text onto the stone: the four corners of its
- * tablet, projected with the stone's own camera, and the projective map from
- * the element's box onto them, as a matrix3d. A side turned away is hidden;
- * one turned obliquely is dimmer, as it is in shadow.
+ * The projective map from a w x h box onto the quad q (TL, TR, BR, BL), as
+ * CSS, for a box whose own place in the column is (ox, oy).
  */
-function placeFaces() {
-	for (let i = 0; i < 4; i++) {
-		const el = faces[i];
-		const nx = Math.round(Math.sin(i * Q));
-		const nz = Math.round(Math.cos(i * Q));
-		// how squarely it faces the eye
-		onSide(i, 0, (tab.t + tab.b) / 2);
-		const ex = camL[0] - pt[0];
-		const ey = camL[1] - pt[1];
-		const ez = camL[2] - pt[2];
-		const facing = (nx * ex + nz * ez) / Math.hypot(ex, ey, ez);
-		const vis = facing > 0.05;
-		if (vis !== lastVis[i]) {
-			el.style.visibility = vis ? 'visible' : 'hidden';
-			lastVis[i] = vis;
-		}
-		if (!vis) continue;
-		for (let k = 0; k < 4; k++) {
-			onSide(i, k === 1 || k === 2 ? tab.x : -tab.x, k < 2 ? tab.t : tab.b);
-			project(pt[0], pt[1], pt[2]);
-			q[k * 2] = proj[0];
-			q[k * 2 + 1] = proj[1];
-		}
-		const tf = homography(q, designW, designH);
-		if (tf !== lastTf[i]) {
-			el.style.transform = tf;
-			lastTf[i] = tf;
-		}
-		const s = Math.min(1, Math.max(0, (facing - 0.2) / 0.72));
-		const op = Math.round((0.28 + 0.72 * s * s * (3 - 2 * s)) * 100) / 100;
-		if (op !== lastOp[i]) {
-			el.style.opacity = String(op);
-			lastOp[i] = op;
-		}
-	}
-}
-
-const css6 = (v) => v.toFixed(6);
-
-/** The projective map from a w x h box onto the quad q (TL, TR, BR, BL), as CSS. */
-function homography(q, w, h) {
+function homography(w, h, ox, oy) {
 	const x0 = q[0];
 	const y0 = q[1];
 	const x1 = q[2];
@@ -582,11 +432,97 @@ function homography(q, w, h) {
 	const den = dx1 * dy2 - dx2 * dy1;
 	const g = (sx * dy2 - dx2 * sy) / den;
 	const k = (dx1 * sy - sx * dy1) / den;
-	const a = x1 - x0 + g * x1;
-	const b = x3 - x0 + k * x3;
-	const d = y1 - y0 + g * y1;
-	const e = y3 - y0 + k * y3;
-	return `matrix3d(${css6(a / w)},${css6(d / w)},0,${css6(g / w)},${css6(b / h)},${css6(e / h)},0,${css6(k / h)},0,0,1,0,${css6(x0)},${css6(y0)},0,1)`;
+	const a = x1 - x0 + g * x1 - ox * g;
+	const b = x3 - x0 + k * x3 - ox * k;
+	const d = y1 - y0 + g * y1 - oy * g;
+	const e = y3 - y0 + k * y3 - oy * k;
+	return `matrix3d(${f6(a / w)},${f6(d / w)},0,${f9(g / w)},${f6(b / h)},${f6(e / h)},0,${f9(k / h)},0,0,1,0,${f6(x0 - ox)},${f6(y0 - oy)},0,1)`;
+}
+
+function park(b) {
+	if (b.parked) return;
+	b.el.style.transform = 'translate(-400vw, 0)';
+	b.tf = '';
+	b.parked = true;
+}
+
+/** Lays one block onto side i; one that is off screen is parked out of the way. */
+function placeBlock(b, i) {
+	const u0 = U0 + b.bx / ppu;
+	const u1 = U0 + (b.bx + b.w) / ppu;
+	const y0 = CONTENT_TOP - b.by * uy;
+	const y1 = CONTENT_TOP - (b.by + b.h) * uy;
+	let minX = 1e9;
+	let maxX = -1e9;
+	let minY = 1e9;
+	let maxY = -1e9;
+	for (let k = 0; k < 4; k++) {
+		onSide(i, k === 1 || k === 2 ? u1 : u0, k < 2 ? y0 : y1);
+		if (project(pt[0], pt[1], pt[2]) < 0.05) {
+			park(b);
+			return;
+		}
+		q[k * 2] = proj[0];
+		q[k * 2 + 1] = proj[1];
+		if (proj[0] < minX) minX = proj[0];
+		if (proj[0] > maxX) maxX = proj[0];
+		if (proj[1] < minY) minY = proj[1];
+		if (proj[1] > maxY) maxY = proj[1];
+	}
+	if (maxY < -60 || minY > vh + 60 || maxX < -60 || minX > vw + 60) {
+		park(b);
+		return;
+	}
+	let tf = homography(b.w, b.h, b.bx, b.by);
+	if (b.fall) tf += ` translateY(${b.fall.toFixed(2)}px)`;
+	if (tf !== b.tf) {
+		b.el.style.transform = tf;
+		b.tf = tf;
+	}
+	b.parked = false;
+}
+
+const lastVis = [null, null, null, null];
+const lastOp = [-1, -1, -1, -1];
+function placeFaces() {
+	for (let i = 0; i < 4; i++) {
+		const el = faces[i];
+		// how squarely it faces the eye, at the reading line
+		onSide(i, 0, camL[1] + D * Math.tan(tilt));
+		const ex = camL[0] - pt[0];
+		const ey = camL[1] - pt[1];
+		const ez = camL[2] - pt[2];
+		const facing = (NX[i] * ex + NZ[i] * ez) / Math.hypot(ex, ey, ez);
+		const vis = facing > 0.04;
+		if (vis !== lastVis[i]) {
+			el.style.visibility = vis ? 'visible' : 'hidden';
+			lastVis[i] = vis;
+		}
+		if (!vis) continue;
+		// a side seen at a slant is in the stone's shadow, and dimmer
+		const s = Math.min(1, Math.max(0, (facing - 0.12) / 0.7));
+		const op = Math.round((0.16 + 0.84 * s * s * (3 - 2 * s)) * 100) / 100;
+		if (op !== lastOp[i]) {
+			el.style.opacity = String(op);
+			lastOp[i] = op;
+		}
+		for (const ins of byFace[i]) {
+			if (ins.el.hidden) continue;
+			for (const b of ins.blocks) placeBlock(b, i);
+		}
+	}
+}
+
+let lastIdY = NaN;
+function placeName() {
+	project(0, P, 0);
+	const y = proj[1];
+	// the name rides with the point of the stone
+	const dy = Math.round((y - L.apexY) * 100) / 100;
+	if (dy !== lastIdY) {
+		idEl.style.transform = `translate3d(0, ${dy}px, 0)`;
+		lastIdY = dy;
+	}
 }
 
 /* ---------------------------------------------------------------- arrows */
@@ -631,9 +567,6 @@ function arrowPixels() {
 	return { w, h, on };
 }
 
-// a small arrow pointing left, for Back
-const BACK = ['...#......', '..##......', '.#########', '..##......', '...#......'];
-
 function sprite(c, w, h, at) {
 	c.width = w;
 	c.height = h;
@@ -641,9 +574,9 @@ function sprite(c, w, h, at) {
 	const img = x.createImageData(w, h);
 	for (let i = 0; i < w * h; i++) {
 		const on = at(i % w, (i / w) | 0);
-		img.data[i * 4] = 230;
-		img.data[i * 4 + 1] = 224;
-		img.data[i * 4 + 2] = 207;
+		img.data[i * 4] = 190;
+		img.data[i * 4 + 1] = 226;
+		img.data[i * 4 + 2] = 206;
 		img.data[i * 4 + 3] = on ? 255 : 0;
 	}
 	x.putImageData(img, 0, 0);
@@ -653,7 +586,6 @@ let arrowArt = null;
 function makeArrows() {
 	if (!arrowArt) arrowArt = arrowPixels();
 	const { w, h, on } = arrowArt;
-	const k = phone ? pxCss * 1.0 : pxCss;
 	for (const [btn, flip] of [
 		[nextBtn, false],
 		[prevBtn, true],
@@ -665,18 +597,9 @@ function makeArrows() {
 			btn.append(c);
 			sprite(c, w, h, (x, y) => on[y * w + (flip ? w - 1 - x : x)]);
 		}
-		c.style.width = `${w * k}px`;
-		c.style.height = `${h * k}px`;
+		c.style.width = `${w * pxCss}px`;
+		c.style.height = `${h * pxCss}px`;
 	}
-	let c = backBtn.querySelector('canvas');
-	if (!c) {
-		c = document.createElement('canvas');
-		c.setAttribute('aria-hidden', 'true');
-		backBtn.prepend(c);
-		sprite(c, BACK[0].length, BACK.length, (x, y) => BACK[y][x] === '#');
-	}
-	c.style.width = `${BACK[0].length * pxCss}px`;
-	c.style.height = `${BACK.length * pxCss}px`;
 }
 
 /* ---------------------------------------------------------------- WebGL */
@@ -689,31 +612,204 @@ let gl = canvas.getContext('webgl2', {
 	powerPreference: 'low-power',
 });
 const U = {};
+const UP = {};
+let stoneProg = null;
+let partProg = null;
+let partVao = null;
+let partBuf = null;
 
-function compile(type, src) {
-	const s = gl.createShader(type);
-	gl.shaderSource(s, src);
-	gl.compileShader(s);
-	if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-	return s;
+const PALETTE = {
+	uVoid: [4, 10, 7],
+	uJ0: [9, 25, 18],
+	uJ1: [19, 58, 42],
+	uJ2: [46, 113, 84],
+	uJ3: [160, 207, 181],
+	uSpark: [236, 255, 244],
+};
+
+function program(vs, fs, into) {
+	const make = (type, src) => {
+		const s = gl.createShader(type);
+		gl.shaderSource(s, src);
+		gl.compileShader(s);
+		if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+		return s;
+	};
+	const p = gl.createProgram();
+	gl.attachShader(p, make(gl.VERTEX_SHADER, vs));
+	gl.attachShader(p, make(gl.FRAGMENT_SHADER, fs));
+	gl.linkProgram(p);
+	if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+	const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+	for (let i = 0; i < n; i++) {
+		const name = gl.getActiveUniform(p, i).name.replace('[0]', '');
+		into[name] = gl.getUniformLocation(p, name);
+	}
+	gl.useProgram(p);
+	for (const [k, c] of Object.entries(PALETTE)) if (into[k]) gl.uniform3f(into[k], c[0] / 255, c[1] / 255, c[2] / 255);
+	return p;
 }
 
 function initGL() {
-	const prog = gl.createProgram();
-	gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
-	gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
-	gl.linkProgram(prog);
-	if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-	gl.useProgram(prog);
-	const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
-	for (let i = 0; i < n; i++) {
-		const name = gl.getActiveUniform(prog, i).name.replace('[0]', '');
-		U[name] = gl.getUniformLocation(prog, name);
-	}
+	stoneProg = program(VERT, frag(P.toFixed(3)), U);
+	gl.uniform4fv(U.uPl, planes);
+	gl.uniform4fv(U.uEdge, edges);
 	gl.bindVertexArray(gl.createVertexArray());
-	gl.uniform2f(U.uSpot, Math.cos(0.75), Math.cos(0.25));
-	gl.uniform3f(U.uInk, 12 / 255, 11 / 255, 10 / 255);
-	gl.uniform3f(U.uBone, 230 / 255, 224 / 255, 207 / 255);
+	partProg = program(PVERT, PFRAG, UP);
+	partVao = gl.createVertexArray();
+	gl.bindVertexArray(partVao);
+	partBuf = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
+	gl.bufferData(gl.ARRAY_BUFFER, pData.byteLength, gl.DYNAMIC_DRAW);
+	gl.enableVertexAttribArray(0);
+	gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 24, 0);
+	gl.enableVertexAttribArray(1);
+	gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 16);
+	gl.bindVertexArray(null);
+}
+
+/* ---------------------------------------------------------------- chips and dust */
+
+const PMAX = 700;
+const HMAX = 420;
+const pPos = new Float32Array(PMAX * 3);
+const pVel = new Float32Array(PMAX * 3);
+const pLife = new Float32Array(PMAX);
+const pSpan = new Float32Array(PMAX);
+const pKind = new Uint8Array(PMAX);
+const pSize = new Uint8Array(PMAX);
+const pData = new Float32Array((PMAX + HMAX) * 6);
+let pCount = 0;
+let hCount = 0; // points of the bright cutting edge, this frame
+
+function spawn(x, y, z, vx, vy, vz, life, kind, size) {
+	if (pCount >= PMAX) return;
+	const i = pCount++;
+	pPos[i * 3] = x;
+	pPos[i * 3 + 1] = y;
+	pPos[i * 3 + 2] = z;
+	pVel[i * 3] = vx;
+	pVel[i * 3 + 1] = vy;
+	pVel[i * 3 + 2] = vz;
+	pLife[i] = life;
+	pSpan[i] = life;
+	pKind[i] = kind;
+	pSize[i] = size;
+}
+
+/** A chip (or a puff of dust) flicked off side i at a point of its words. */
+function flick(i, x, y, dust) {
+	wordsAt(i, x, y, 0.004);
+	const out = dust ? 0.05 + Math.random() * 0.12 : 0.12 + Math.random() * 0.34;
+	const across = (Math.random() - 0.5) * (dust ? 0.12 : 0.3);
+	const rise = dust ? Math.random() * 0.06 : 0.04 + Math.random() * 0.22;
+	spawn(
+		pt[0],
+		pt[1],
+		pt[2],
+		NX[i] * out + NZ[i] * across,
+		rise,
+		NZ[i] * out - NX[i] * across,
+		dust ? 0.7 + Math.random() * 0.7 : 0.45 + Math.random() * 0.5,
+		dust ? 1 : 0,
+		dust ? 1 : Math.random() < 0.35 ? 2 : 1,
+	);
+}
+
+function stepParticles(dt) {
+	for (let i = 0; i < pCount; i++) {
+		pLife[i] -= dt;
+		if (pLife[i] <= 0) {
+			// swap the last one in
+			const j = --pCount;
+			pPos.copyWithin(i * 3, j * 3, j * 3 + 3);
+			pVel.copyWithin(i * 3, j * 3, j * 3 + 3);
+			pLife[i] = pLife[j];
+			pSpan[i] = pSpan[j];
+			pKind[i] = pKind[j];
+			pSize[i] = pSize[j];
+			i--;
+			continue;
+		}
+		const g = pKind[i] === 0 ? 2.6 : 0.5;
+		const drag = pKind[i] === 0 ? 0.6 : 2.2;
+		const o = i * 3;
+		pVel[o] -= pVel[o] * drag * dt;
+		pVel[o + 2] -= pVel[o + 2] * drag * dt;
+		pVel[o + 1] -= g * dt;
+		pPos[o] += pVel[o] * dt;
+		pPos[o + 1] += pVel[o + 1] * dt;
+		pPos[o + 2] += pVel[o + 2] * dt;
+	}
+	return pCount > 0;
+}
+
+function head(x, y, z, a, kind) {
+	if (hCount >= HMAX) return;
+	const o = (PMAX + hCount++) * 6;
+	pData[o] = x;
+	pData[o + 1] = y;
+	pData[o + 2] = z;
+	pData[o + 3] = a;
+	pData[o + 4] = kind;
+	pData[o + 5] = 1;
+}
+
+/* ---------------------------------------------------------------- draw */
+
+let ditherY = 0;
+let glint = 0;
+function draw() {
+	gl.viewport(0, 0, rw, rh);
+	gl.useProgram(stoneProg);
+	gl.bindVertexArray(null);
+	const ppR = [ppx / pxCss, (rh * pxCss - ppy) / pxCss];
+	gl.uniform2f(U.uPP, ppR[0], ppR[1]);
+	gl.uniform1f(U.uFocal, focal / pxCss);
+	gl.uniform1f(U.uSkew, skew);
+	gl.uniform3fv(U.uCam, camL);
+	gl.uniform3fv(U.uRight, rightL);
+	gl.uniform3fv(U.uUp, upL);
+	gl.uniform3fv(U.uFwd, fwdL);
+	gl.uniform3fv(U.uL, lightL);
+	gl.uniform1f(U.uDitherY, ditherY);
+	gl.uniform4f(U.uGlint, glintL[0], glintL[1], glintL[2], glint);
+	if (glint > 0) {
+		project(glintL[0], glintL[1], glintL[2]);
+		gl.uniform3f(U.uStar, Math.floor(proj[0] / pxCss) + 0.5, Math.floor((rh * pxCss - proj[1]) / pxCss) + 0.5, glint);
+	} else gl.uniform3f(U.uStar, 0, 0, 0);
+	gl.uniform1f(U.uStarLen, phone ? 7 : 9);
+	gl.uniform4f(U.uDress, 0, dress.top, dress.bottom, dress.amount);
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+	const n = pCount;
+	if (n + hCount === 0) return;
+	for (let i = 0; i < n; i++) {
+		const o = i * 6;
+		pData[o] = pPos[i * 3];
+		pData[o + 1] = pPos[i * 3 + 1];
+		pData[o + 2] = pPos[i * 3 + 2];
+		pData[o + 3] = Math.min(1, (pLife[i] / pSpan[i]) * 1.8);
+		pData[o + 4] = pKind[i];
+		pData[o + 5] = pSize[i];
+	}
+	gl.useProgram(partProg);
+	gl.uniform2f(UP.uPP, ppR[0], ppR[1]);
+	gl.uniform2f(UP.uRes, rw, rh);
+	gl.uniform1f(UP.uFocal, focal / pxCss);
+	gl.uniform1f(UP.uSkew, skew);
+	gl.uniform3fv(UP.uCam, camL);
+	gl.uniform3fv(UP.uRight, rightL);
+	gl.uniform3fv(UP.uUp, upL);
+	gl.uniform3fv(UP.uFwd, fwdL);
+	gl.uniform1f(UP.uDitherY, ditherY);
+	gl.bindVertexArray(partVao);
+	gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
+	if (n) gl.bufferSubData(gl.ARRAY_BUFFER, 0, pData, 0, n * 6);
+	if (hCount) gl.bufferSubData(gl.ARRAY_BUFFER, PMAX * 24, pData, PMAX * 6, hCount * 6);
+	if (n) gl.drawArrays(gl.POINTS, 0, n);
+	if (hCount) gl.drawArrays(gl.POINTS, PMAX, hCount);
+	gl.bindVertexArray(null);
 }
 
 if (gl) {
@@ -726,87 +822,383 @@ if (gl) {
 }
 if (!gl) root.classList.add('no-gl');
 
-function draw() {
-	gl.viewport(0, 0, rw, rh);
-	gl.uniform2f(U.uRes, rw, rh);
-	gl.uniform4fv(U.uPl, planes);
-	gl.uniform3f(U.uDim, W, H, P);
-	gl.uniform3f(U.uTab, tab.x, tab.b, tab.t);
-	gl.uniform3fv(U.uCam, camL);
-	gl.uniform3fv(U.uRight, rightL);
-	gl.uniform3fv(U.uUp, upL);
-	gl.uniform3fv(U.uFwd, fwdL);
-	gl.uniform4f(U.uLens, cw / 2 / focal, ch / 2 / focal, shX, shY);
-	gl.uniform3fv(U.uLight, lightL);
-	gl.uniform3fv(U.uSpotDir, spotL);
-	gl.uniform3fv(U.uFill, fillL);
-	gl.uniform4f(U.uGlint, glintL[0], glintL[1], glintL[2], glint);
-	if (glint > 0) {
-		project(glintL[0], glintL[1], glintL[2]);
-		gl.uniform3f(U.uSpark, Math.floor(proj[0] / pxCss) + 0.5, Math.floor((ch - proj[1]) / pxCss) + 0.5, glint);
-	} else gl.uniform3f(U.uSpark, 0, 0, 0);
-	gl.uniform1f(U.uSparkLen, phone ? 7 : 9);
-	gl.drawArrays(gl.TRIANGLES, 0, 3);
-}
-
-/* ---------------------------------------------------------------- glint */
+/* ---------------------------------------------------------------- the glint */
 
 /**
- * Now and then the light runs along the roof's outline: up the left slope,
- * over the point, down the right. Returns its strength (0 when there is none)
- * and leaves where it is in glintL.
+ * Once, after it arrives, the light runs along the cap's outline: up the left
+ * slope, over the point and down the right. Returns its strength and leaves
+ * where it is in glintL.
  */
-const corner = new Float64Array(4);
-const CORNERS = [1, 1, 1, -1, -1, 1, -1, -1];
-function glintAtTime(t, busy) {
-	if (still || zoomTo || t < glintAt) return 0;
+let glintAt = gl ? 1.1 : Infinity;
+const GLINT_LEN = 2.6;
+function glintAtTime(t) {
+	if (still) glintAt = Infinity;
+	if (t < glintAt) return 0;
 	const s = (t - glintAt) / GLINT_LEN;
 	if (s >= 1) {
-		glintAt = t + 10 + Math.random() * 7;
+		glintAt = Infinity;
 		return 0;
 	}
 	let lo = 1e9;
 	let hi = -1e9;
-	for (let i = 0; i < 8; i += 2) {
-		const x = CORNERS[i] * W;
-		const z = CORNERS[i + 1] * W;
-		project(x, H, z);
+	let a = corners[0];
+	let b = corners[0];
+	for (const c of corners) {
+		project(c[0], c[1], c[2]);
 		if (proj[0] < lo) {
 			lo = proj[0];
-			corner[0] = x;
-			corner[1] = z;
+			a = c;
 		}
 		if (proj[0] > hi) {
 			hi = proj[0];
-			corner[2] = x;
-			corner[3] = z;
+			b = c;
 		}
 	}
 	const e = s * s * (3 - 2 * s);
-	if (e < 0.5) {
-		const k = e * 2;
-		glintL[0] = corner[0] * (1 - k);
-		glintL[1] = H + P * k;
-		glintL[2] = corner[1] * (1 - k);
-	} else {
-		const k = (e - 0.5) * 2;
-		glintL[0] = corner[2] * k;
-		glintL[1] = H + P * (1 - k);
-		glintL[2] = corner[3] * k;
-	}
-	const strength = Math.sin(Math.PI * s) ** 1.6;
-	return busy ? strength * 0.3 : strength;
+	const from = e < 0.5 ? a : APEX;
+	const to = e < 0.5 ? APEX : b;
+	const k = e < 0.5 ? e * 2 : (e - 0.5) * 2;
+	for (let j = 0; j < 3; j++) glintL[j] = from[j] + (to[j] - from[j]) * k;
+	return Math.sin(Math.PI * s) ** 1.6;
 }
 
-/* ---------------------------------------------------------------- frame */
+/* ---------------------------------------------------------------- re-chisel */
 
-let dirty = true;
-let raf = 0;
-let last = 0;
-let lastDraw = 0;
-let running = false;
-let pageShown = !document.hidden;
-let sleepTimer = 0;
+/*
+ * Opening Super Space recuts side 0. The words in view break up, block after
+ * block from the top, into dots that fall away as chips and dust, and the
+ * stone is dressed smooth; then the new words are cut in, line by line from
+ * the top, each line run along by a bright cutting edge that throws a chip or
+ * two. Lines out of view are simply there when you scroll to them.
+ */
+const ERASE = 0.24; // s, for one block to crumble
+const ERASE_GAP = 0.035;
+const SWAP = 0.2; // s, when the cutting in begins
+const ROW_GAP = 0.026;
+const BLOCK_GAP = 0.03;
+
+// the crumbling, as a dither mask whose holes grow: 16 steps of a 4 x 4 Bayer
+const MASKS = [];
+function makeMasks() {
+	const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+	const c = document.createElement('canvas');
+	c.width = c.height = 4;
+	const x = c.getContext('2d');
+	for (let k = 0; k < 16; k++) {
+		const img = x.createImageData(4, 4);
+		for (let i = 0; i < 16; i++) img.data[i * 4 + 3] = B[i] >= k ? 255 : 0;
+		x.putImageData(img, 0, 0);
+		MASKS.push(`url(${c.toDataURL()})`);
+	}
+}
+
+const dress = { top: 0, bottom: 0, amount: 0, t0: -1 };
+let tr = null;
+
+function resetBlock(b) {
+	b.el.classList.remove('gone', 'fresh', 'settle');
+	b.el.style.clipPath = '';
+	b.el.style.webkitMaskImage = '';
+	b.el.style.maskImage = '';
+	b.clip = '';
+	b.mask = -1;
+	b.fall = 0;
+}
+
+function setMask(b, k) {
+	if (b.mask === k) return;
+	b.mask = k;
+	const v = k < 0 ? '' : MASKS[k];
+	b.el.style.webkitMaskImage = v;
+	b.el.style.maskImage = v;
+	if (k >= 0) {
+		const s = `${4 * pxCss}px ${4 * pxCss}px`;
+		b.el.style.webkitMaskSize = s;
+		b.el.style.maskSize = s;
+	}
+}
+
+/** Is a block on screen now? (Its last placement says so.) */
+const inView = (b) => !b.parked && b.tf !== '';
+
+function rechisel(from, to) {
+	if (tr) finishChisel();
+	from.el.inert = true;
+	from.el.setAttribute('aria-hidden', 'true');
+	const visible = front === 0 && lastVis[0] && !dragging;
+	if (still || !visible || !gl) {
+		swapPlain(from, to);
+		return;
+	}
+	const t0 = performance.now() / 1000;
+	tr = { t0, from, to, erase: [], rows: [], blocks: [], swapped: false, end: 0 };
+	// what is in view crumbles, top first; the rest goes with it unseen
+	let j = 0;
+	for (const b of from.blocks) {
+		if (inView(b)) tr.erase.push({ b, at: j++ * ERASE_GAP, started: false });
+		else b.el.classList.add('gone');
+	}
+	// the dressed band: what can be seen of the face
+	setCamera(camY0 - scrollNow() * uy + camOff, theta);
+	dress.top = camL[1] + heightFor(0);
+	dress.bottom = camL[1] + heightFor(vh);
+	dress.t0 = t0;
+	// back to the top of the side as it is recut
+	toTopFor(to);
+	tr.end = SWAP + 1.6;
+	touch();
+}
+
+/** Back to the top, sized for the inscription about to be cut. */
+function toTopFor(s) {
+	const from = camY0 - scrollNow() * uy + camOff;
+	const endY = CONTENT_TOP - (s.height + 24) * uy;
+	const camEnd = endY - heightFor((vh - bar) * 0.7);
+	sMax = Math.max(0, Math.round((camY0 - camEnd) / uy));
+	spacer.style.height = `${vh + sMax}px`;
+	if (window.scrollY !== 0) window.scrollTo(0, 0);
+	lastS = -1;
+	camOff = still ? 0 : from - camY0;
+	camVel = 0;
+}
+
+/** The new words appear: in view, each line is scheduled to be cut; out of view, they are just there. */
+function beginCutting(t) {
+	const { to } = tr;
+	for (const b of to.blocks) resetBlock(b);
+	to.el.hidden = false;
+	to.el.inert = false;
+	to.el.removeAttribute('aria-hidden');
+	setCamera(camY0, 0);
+	const bottom = vh - bar;
+	let at = t + 0.02;
+	for (const b of to.blocks) {
+		wordsAt(0, 0, b.by);
+		project(pt[0], pt[1], pt[2]);
+		if (proj[1] > bottom || !b.rows.length) continue;
+		const entry = { b, rows: [], started: false, done: false };
+		for (const r of b.rows) {
+			wordsAt(0, 0, b.by + r[0]);
+			project(pt[0], pt[1], pt[2]);
+			if (proj[1] > bottom) break;
+			const len = (r[3] - r[2]) / col;
+			entry.rows.push({ r, at, dur: 0.07 + 0.11 * len, chips: [0.25 + Math.random() * 0.2, 0.65 + Math.random() * 0.2], spat: 0 });
+			at += ROW_GAP;
+		}
+		if (!entry.rows.length) continue;
+		at += BLOCK_GAP;
+		b.el.style.clipPath = 'inset(0 100% 100% 0)';
+		b.clip = 'x';
+		tr.blocks.push(entry);
+	}
+	tr.end = at + 0.3;
+	sizePage();
+}
+
+const ease = (x) => 1 - (1 - x) * (1 - x);
+
+function stepChisel(t) {
+	const k = t - tr.t0;
+	// the dressing comes and goes
+	const dk = k / 0.9;
+	dress.amount = dk >= 1 ? 0 : Math.sin(Math.PI * Math.min(1, dk)) * 0.9;
+	// crumbling
+	let crumbling = false;
+	for (const e of tr.erase) {
+		const s = (k - e.at) / ERASE;
+		if (s <= 0) {
+			crumbling = true;
+			continue;
+		}
+		const b = e.b;
+		if (!e.started) {
+			e.started = true;
+			const rows = b.rows.slice(0, 8);
+			for (const r of rows) {
+				for (let c = 0; c < 5; c++) {
+					flick(0, b.bx + r[2] + Math.random() * (r[3] - r[2]), b.by + r[0] + Math.random() * (r[1] - r[0]), c >= 3);
+				}
+			}
+		}
+		if (s >= 1) {
+			if (!b.el.classList.contains('gone')) {
+				b.el.classList.add('gone');
+				setMask(b, -1);
+				b.fall = 0;
+			}
+			continue;
+		}
+		crumbling = true;
+		setMask(b, Math.min(15, Math.floor(s * 17)));
+		b.fall = 5 * s * s;
+	}
+	if (!crumbling && !tr.from.el.hidden) {
+		tr.from.el.hidden = true;
+		for (const b of tr.from.blocks) resetBlock(b);
+	}
+	// cutting
+	if (!tr.swapped && k >= SWAP) {
+		tr.swapped = true;
+		beginCutting(SWAP);
+		if (tr.to === artIns) artIns.el.querySelector('.headline').focus({ preventScroll: true });
+		else listIns.el.querySelector('[data-open][href]').focus({ preventScroll: true });
+	}
+	hCount = 0;
+	for (const entry of tr.blocks) {
+		if (entry.done) continue;
+		const b = entry.b;
+		let pts = '';
+		let firstOpen = -1;
+		let all = true;
+		for (let ri = 0; ri < entry.rows.length; ri++) {
+			const row = entry.rows[ri];
+			const p = Math.min(1, Math.max(0, (k - row.at) / row.dur));
+			const r = row.r;
+			if (p > 0 && !entry.started) {
+				entry.started = true;
+				b.el.classList.add('fresh');
+			}
+			if (p >= 1) {
+				// a moment of the cut's glint after the edge has passed
+				const after = k - row.at - row.dur;
+				if (after < 0.09) cutEdge(b, r, r[3], 1 - after / 0.09);
+				// a line done below one still being cut is open all the way across
+				if (firstOpen >= 0) pts += `,100% ${r[0].toFixed(1)}px,100% ${r[1].toFixed(1)}px`;
+				continue;
+			}
+			all = false;
+			if (firstOpen < 0) firstOpen = ri;
+			if (p > 0) {
+				const x = r[2] + (r[3] - r[2]) * ease(p);
+				pts += `,${x.toFixed(1)}px ${r[0].toFixed(1)}px,${x.toFixed(1)}px ${r[1].toFixed(1)}px`;
+				cutEdge(b, r, x, 1);
+				while (row.spat < row.chips.length && p >= row.chips[row.spat]) {
+					flick(0, b.bx + x, b.by + r[0] + Math.random() * (r[1] - r[0]), false);
+					row.spat++;
+				}
+			} else {
+				pts += `,0px ${r[0].toFixed(1)}px,0px ${r[1].toFixed(1)}px`;
+			}
+		}
+		if (all) {
+			entry.done = true;
+			b.el.style.clipPath = '';
+			b.clip = '';
+			b.el.classList.add('settle');
+			b.el.classList.remove('fresh');
+			setTimeout(() => b.el.classList.remove('settle'), 800);
+			continue;
+		}
+		const top = entry.rows[firstOpen].r[0];
+		const clip = `polygon(0px 0px,100% 0px,100% ${top.toFixed(1)}px${pts},0px ${entry.rows[entry.rows.length - 1].r[1].toFixed(1)}px)`;
+		if (clip !== b.clip) {
+			b.el.style.clipPath = clip;
+			b.clip = clip;
+		}
+	}
+	if (k >= tr.end && tr.swapped) {
+		finishChisel();
+		return false;
+	}
+	return true;
+}
+
+/** The chisel's bright edge, standing at x on a line of a block on side 0. */
+function cutEdge(b, r, x, a) {
+	const step = pxCss * 0.9;
+	for (let y = r[0] + 1; y < r[1] - 1; y += step) {
+		wordsAt(0, b.bx + x, b.by + y, 0.002);
+		head(pt[0], pt[1], pt[2], a, 2);
+	}
+}
+
+function finishChisel() {
+	if (!tr) return;
+	const { from, to } = tr;
+	from.el.hidden = true;
+	for (const b of from.blocks) resetBlock(b);
+	for (const b of to.blocks) {
+		const keep = b.el.classList.contains('settle');
+		resetBlock(b);
+		if (keep) b.el.classList.add('settle');
+	}
+	to.el.hidden = false;
+	to.el.inert = front !== 0;
+	if (front === 0) to.el.removeAttribute('aria-hidden');
+	dress.amount = 0;
+	hCount = 0;
+	tr = null;
+	sizePage();
+	dirty = true;
+}
+
+/** Without the chisel: a plain cross-fade (or an instant change, out of sight). */
+function swapPlain(from, to) {
+	for (const b of from.blocks) resetBlock(b);
+	for (const b of to.blocks) resetBlock(b);
+	const done = () => {
+		from.el.hidden = true;
+		from.el.style.opacity = '';
+		to.el.hidden = false;
+		to.el.inert = front !== 0;
+		if (front === 0) to.el.removeAttribute('aria-hidden');
+		toTopFor(to);
+		dirty = true;
+		touch();
+		if (front === 0) {
+			if (to === artIns) artIns.el.querySelector('.headline').focus({ preventScroll: true });
+			else listIns.el.querySelector('[data-open][href]').focus({ preventScroll: true });
+		}
+	};
+	if (front !== 0 || !lastVis[0]) {
+		done();
+		return;
+	}
+	from.el.style.opacity = '0';
+	setTimeout(() => {
+		done();
+		to.el.style.opacity = '0';
+		requestAnimationFrame(() => requestAnimationFrame(() => (to.el.style.opacity = '')));
+	}, 300);
+}
+
+function openArticle(push) {
+	if (art) return;
+	art = true;
+	if (push) history.pushState({ art: 1 }, '', ART_HASH);
+	if (front !== 0) turnTo(0);
+	rechisel(listIns, artIns);
+	live.textContent = 'Super Space. Search what you mean.';
+}
+
+function closeArticle(replace) {
+	if (!art) return;
+	art = false;
+	if (replace) history.replaceState({ side: 0 }, '', '#projects');
+	rechisel(artIns, listIns);
+	live.textContent = 'Projects';
+}
+
+/** Back from the article: through history when opening it made an entry, so the browser's Back agrees. */
+function backToList() {
+	if (history.state && history.state.art) history.back();
+	else closeArticle(true);
+}
+
+addEventListener('popstate', () => {
+	const want = location.hash === ART_HASH;
+	if (want && !art) openArticle(false);
+	else if (!want && art) closeArticle(false);
+});
+
+/* ---------------------------------------------------------------- turning */
+
+let theta = 0; // how far the stone has turned; side i faces you at -i * Q
+let omega = 0;
+let target = 0;
+let front = 0; // the side the stone is turning to, or resting on
+let shown = 0; // the side the page is sized for
+const idx = (a) => ((Math.round(-a / Q) % 4) + 4) % 4;
 
 function stepSpring(dt) {
 	if (dragging) return true;
@@ -815,7 +1207,7 @@ function stepSpring(dt) {
 		omega = 0;
 		return false;
 	}
-	// a heavy stone: critically damped, settles in about a second
+	// a heavy stone: critically damped, it settles in about a second
 	const k = 30;
 	const c = 2 * Math.sqrt(k);
 	let rem = dt;
@@ -833,17 +1225,80 @@ function stepSpring(dt) {
 	return true;
 }
 
-function stepZoom(t) {
+function stepCam(dt) {
+	if (camOff === 0 && camVel === 0) return false;
 	if (still) {
-		zoom = zoomTo;
-		return false;
+		camOff = camVel = 0;
+		return true;
 	}
-	const s = Math.min(1, (t - zoomT0) / ZOOM_DUR);
-	// ease in and out: a camera on a dolly, not a jump
-	const e = s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2;
-	zoom = zoomFrom + (zoomTo - zoomFrom) * e;
-	return s < 1;
+	const k = 34;
+	const c = 2 * Math.sqrt(k);
+	let rem = dt;
+	while (rem > 0) {
+		const h = Math.min(rem, 1 / 240);
+		camVel += (-k * camOff - c * camVel) * h;
+		camOff += camVel * h;
+		rem -= h;
+	}
+	if (Math.abs(camOff) < 1e-4 && Math.abs(camVel) < 1e-3) camOff = camVel = 0;
+	return true;
 }
+
+function setFront(i, say) {
+	const from = front;
+	const had = from !== i && faces[from].contains(document.activeElement);
+	front = i;
+	faces.forEach((f, k) => {
+		const on = k === i;
+		f.inert = !on;
+		if (on) f.removeAttribute('aria-hidden');
+		else f.setAttribute('aria-hidden', 'true');
+	});
+	tabs.forEach((t, k) => {
+		t.setAttribute('aria-selected', String(k === i));
+		t.tabIndex = k === i ? 0 : -1;
+	});
+	const n = (i + 1) % 4;
+	const p = (i + 3) % 4;
+	nextBtn.setAttribute('aria-label', `Turn to ${SECTIONS[n]}`);
+	prevBtn.setAttribute('aria-label', `Turn to ${SECTIONS[p]}`);
+	nextBtn.title = SECTIONS[n];
+	prevBtn.title = SECTIONS[p];
+	if (had) tabs[i].focus({ preventScroll: true });
+	if (say && from !== i) live.textContent = `${SECTIONS[i]}, side ${i + 1} of 4`;
+}
+
+/** Once a turn is decided, the page is sized for the new side and the camera goes back up it. */
+function settleOn(i) {
+	if (i === shown) return;
+	shown = i;
+	toTop();
+	const hash = i === 0 && art ? ART_HASH : `#${SLUGS[i]}`;
+	if (location.hash !== hash) history.replaceState(history.state, '', hash);
+}
+
+function turn(steps) {
+	target -= steps * Q;
+	if (still) theta = target;
+	setFront(idx(target), true);
+	settleOn(front);
+	touch();
+}
+
+function turnTo(i) {
+	let steps = (((i - idx(target)) % 4) + 4) % 4;
+	if (steps === 3) steps = -1;
+	if (steps) turn(steps);
+}
+
+/* ---------------------------------------------------------------- frame */
+
+let dirty = true;
+let raf = 0;
+let last = 0;
+let running = false;
+let pageShown = !document.hidden;
+const t00 = performance.now() / 1000;
 
 function frame(now) {
 	raf = 0;
@@ -852,44 +1307,34 @@ function frame(now) {
 	const dt = Math.min(0.05, last ? (now - last) / 1000 : 1 / 60);
 	last = now;
 
-	const turning = stepSpring(dt);
-	const zooming = stepZoom(t);
-	let moved = turning || zooming || dirty;
-	if (!still) {
-		const f = 1 - Math.exp(-dt * 2.2);
-		lookX += (pointerX - lookX) * f;
-		lookY += (pointerY - lookY) * f;
-		if (Math.abs(pointerX - lookX) + Math.abs(pointerY - lookY) > 0.001) moved = true;
-	}
-	// up close, the camera glides to where you scrolled
-	if (pan !== panGoal) {
-		pan = still || panDragging ? panGoal : pan + (panGoal - pan) * (1 - Math.exp(-dt * 12));
-		if (Math.abs(panGoal - pan) < 1e-4) pan = panGoal;
+	let moved = stepSpring(dt);
+	if (stepCam(dt)) moved = true;
+	const S = scrollNow();
+	if (S !== lastS) {
+		lastS = S;
 		moved = true;
 	}
-	// up close, a turn brings round a side whose close-up may be another
-	if ((zoomTo || zoom > 0) && usePose(still ? 1 : 1 - Math.exp(-dt * 5))) moved = true;
-	zoomEye[1] = pan + zoomRise;
-	const away = 1 - zoom;
-	setCamera(zoom, still ? 0 : -lookX * 0.045 * away, still ? 0 : lookY * 0.12 * away);
-	frameFor(theta + REST);
-	if (moved) placeFaces();
+	const cutting = tr ? stepChisel(t) : false;
+	const flying = stepParticles(dt);
+	glint = gl ? glintAtTime(t - t00) : 0;
 
-	glint = gl ? glintAtTime(t, turning || zooming) : 0;
-	// with only the glint moving, 30 frames a second is plenty
-	const due = moved || (glint > 0 && now - lastDraw > 32);
-	if (gl && due) {
-		draw();
-		lastDraw = now;
+	if (moved || cutting || flying || glint > 0 || dirty) {
+		const camY = camY0 - S * uy + camOff;
+		setCamera(camY, theta);
+		ditherY = Math.round((camY0 - camY) / uy / pxCss);
+		placeFaces();
+		placeName();
+		if (gl) draw();
 	}
 	dirty = false;
-	if (!moved && glint === 0 && !dragging) {
-		// nothing moves: sleep until the next glint
+	if (!moved && !cutting && !flying && glint === 0 && !dragging && glintAt === Infinity) {
 		running = false;
-		if (!still && !zoomTo) {
-			clearTimeout(sleepTimer);
-			sleepTimer = setTimeout(wake, Math.max(50, (glintAt - t) * 1000));
-		}
+		return;
+	}
+	if (!moved && !cutting && !flying && glint === 0 && !dragging) {
+		// nothing moves but the glint is still to come: wait for it
+		running = false;
+		setTimeout(wake, Math.max(30, (glintAt - (t - t00)) * 1000));
 		return;
 	}
 	raf = requestAnimationFrame(frame);
@@ -915,181 +1360,75 @@ document.addEventListener('visibilitychange', () => {
 		running = false;
 		if (raf) cancelAnimationFrame(raf);
 		raf = 0;
-		clearTimeout(sleepTimer);
 	}
 });
 
 motion.addEventListener('change', (e) => {
 	still = e.matches;
+	if (still && tr) finishChisel();
 	touch();
 });
 
-/* ---------------------------------------------------------------- sections */
-
-function setFront(i, say) {
-	const from = front;
-	// focus on the side that turns away follows to the one that comes round
-	const had = from !== i && faces[from].contains(document.activeElement);
-	front = i;
-	faces.forEach((f, k) => {
-		const on = k === i;
-		f.classList.toggle('front', on);
-		f.inert = !on;
-		if (on) f.removeAttribute('aria-hidden');
-		else f.setAttribute('aria-hidden', 'true');
-	});
-	tabs.forEach((t, k) => {
-		t.setAttribute('aria-selected', String(k === i));
-		t.tabIndex = k === i ? 0 : -1;
-	});
-	const n = (i + 1) % 4;
-	const p = (i + 3) % 4;
-	nextBtn.setAttribute('aria-label', `Turn to ${SECTIONS[n]}`);
-	prevBtn.setAttribute('aria-label', `Turn to ${SECTIONS[p]}`);
-	nextBtn.title = SECTIONS[n];
-	prevBtn.title = SECTIONS[p];
-	syncLinks();
-	if (had) (zoomTo ? faces[i] : tabs[i]).focus({ preventScroll: true });
-	if (say && from !== i) live.textContent = `${SECTIONS[i]}, side ${i + 1} of 4`;
-	if (zoomTo && history.state && history.state.mono) history.replaceState(history.state, '', `#${SLUGS[i]}`);
-}
-
-/** Links are live only on the side you have come up to. */
-function syncLinks() {
-	faces.forEach((f, k) => {
-		const live = zoomTo === 1 && k === front;
-		for (const a of f.querySelectorAll('a')) {
-			if (live) a.removeAttribute('tabindex');
-			else a.tabIndex = -1;
-		}
-	});
-}
-
-function turn(steps) {
-	target -= steps * Q;
-	if (still) theta = target;
-	setFront(idx(target), true);
-	if (zoomTo) {
-		markProject(null);
-		panGoal = poses[front].top;
-	}
-	touch();
-}
-
-function turnTo(i) {
-	let steps = (((i - idx(target)) % 4) + 4) % 4;
-	if (steps === 3) steps = -1;
-	if (steps) turn(steps);
-}
-
-function markProject(li) {
-	for (const p of projectItems) {
-		if (p === li) p.setAttribute('aria-current', 'true');
-		else p.removeAttribute('aria-current');
-	}
-}
-
-/** Up close, moves the camera down (or up) the tablet, in stone units. */
-function panBy(d) {
-	if (panTop === panBottom) return false;
-	const g = Math.max(panBottom, Math.min(panTop, panGoal + d));
-	if (g === panGoal) return false;
-	panGoal = g;
-	wake();
-	return true;
-}
-
-/** Up close, brings an element on the side into view. */
-function panTo(el) {
-	if (panTop === panBottom || !el) return;
-	const inner = inners[front];
-	let y = 0;
-	for (let n = el; n && n !== inner; n = n.offsetParent) y += n.offsetTop;
-	const th = tab.t - tab.b;
-	const top = tab.t - (y / designH) * th;
-	const bottom = tab.t - ((y + el.offsetHeight) / designH) * th;
-	const half = (panTop - panBottom) >= 0 ? (tab.t + 0.035 - panTop) : 0;
-	if (top > panGoal + half - 0.04) panBy(top - (panGoal + half - 0.04));
-	else if (bottom < panGoal - half + 0.04) panBy(bottom - (panGoal - half + 0.04));
-}
-
-function zoomIn(li, push = true) {
-	if (zoomTo === 1) return;
-	zoomFrom = zoom;
-	zoomTo = 1;
-	zoomT0 = performance.now() / 1000;
-	body.classList.add('zoomed');
-	// it settles on the side first, if it was still turning
-	target = Math.round(target / Q) * Q;
-	syncLinks();
-	markProject(li || null);
-	if (push) history.pushState({ mono: 1 }, '', `#${SLUGS[front]}`);
-	if (zoom === 0) usePose(1);
-	pan = panGoal = poses[front].top;
-	if (li) panTo(li);
-	faces[front].focus({ preventScroll: true });
-	live.textContent = `Reading ${SECTIONS[front]}. Escape to step back.`;
-	touch();
-}
-
-function zoomOut() {
-	if (zoomTo === 0) return;
-	zoomFrom = zoom;
-	zoomTo = 0;
-	zoomT0 = performance.now() / 1000;
-	body.classList.remove('zoomed');
-	const focusIn = faces[front].contains(document.activeElement) || document.activeElement === backBtn;
-	syncLinks();
-	markProject(null);
-	if (focusIn) tabs[front].focus({ preventScroll: true });
-	glintAt = Math.max(glintAt, performance.now() / 1000 + 4);
-	touch();
-}
-
-/** Step back: through history if coming up close made an entry, so Back works too. */
-function stepBack() {
-	if (history.state && history.state.mono) history.back();
-	else zoomOut();
-}
-
-addEventListener('popstate', (e) => {
-	if (e.state && e.state.mono) zoomIn(null, false);
-	else zoomOut();
-});
+addEventListener('scroll', wake, { passive: true });
 
 /* ---------------------------------------------------------------- input */
 
 nextBtn.addEventListener('click', () => turn(1));
 prevBtn.addEventListener('click', () => turn(-1));
-backBtn.addEventListener('click', stepBack);
+tabs.forEach((t, i) => t.addEventListener('click', () => turnTo(i)));
 
-tabs.forEach((t, i) => {
-	t.addEventListener('click', () => {
-		if (i === front && !zoomTo) zoomIn(null);
-		else turnTo(i);
+// Super Space opens on the stone; its back link and Escape close it
+for (const el of listIns.el.querySelectorAll('[data-open]'))
+	el.addEventListener('click', (e) => {
+		e.preventDefault();
+		openArticle(true);
 	});
-});
+for (const a of artIns.el.querySelectorAll('a.back'))
+	a.addEventListener('click', (e) => {
+		e.preventDefault();
+		backToList();
+	});
+
+for (const btn of document.querySelectorAll('.copy-btn')) {
+	btn.addEventListener('click', async () => {
+		const codes = [...btn.parentElement.querySelectorAll('code')];
+		const text = codes.map((c) => c.textContent).join('\n');
+		const said = btn.parentElement.querySelector('.said');
+		let ok = false;
+		try {
+			await navigator.clipboard.writeText(text);
+			ok = true;
+		} catch {
+			const sel = getSelection();
+			const r = document.createRange();
+			r.setStartBefore(codes[0]);
+			r.setEndAfter(codes[codes.length - 1]);
+			sel.removeAllRanges();
+			sel.addRange(r);
+			try {
+				ok = document.execCommand('copy');
+			} catch {
+				ok = false;
+			}
+		}
+		if (ok) {
+			btn.textContent = 'Copied';
+			said.textContent = '';
+			setTimeout(() => (btn.textContent = 'Copy'), 1600);
+		} else said.textContent = 'Could not copy. The command is selected, copy it from there.';
+	});
+}
 
 document.addEventListener('keydown', (e) => {
-	if (e.altKey || e.ctrlKey || e.metaKey) return;
-	const onTab = e.target instanceof Element && e.target.getAttribute('role') === 'tab';
+	if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
 	if (e.key === 'Escape') {
-		if (zoomTo) {
+		if (art && front === 0) {
 			e.preventDefault();
-			stepBack();
+			backToList();
 		}
 		return;
 	}
-	if (zoomTo && !onTab) {
-		// up close, the keys that scroll a page move the camera down the side
-		const page = ((innerHeight * 0.8) * zoomDist) / focal;
-		const line = (40 * zoomDist) / focal;
-		const by = { ArrowDown: line, ArrowUp: -line, PageDown: page, PageUp: -page, ' ': e.shiftKey ? -page : page, End: 99, Home: -99 }[e.key];
-		if (by !== undefined && !(e.key === ' ' && e.target instanceof Element && e.target.closest('a, button'))) {
-			if (panBy(-by)) e.preventDefault();
-			return;
-		}
-	}
+	const onTab = e.target instanceof Element && e.target.getAttribute('role') === 'tab';
 	let go = null;
 	if (e.key === 'ArrowRight') go = () => turn(1);
 	else if (e.key === 'ArrowLeft') go = () => turn(-1);
@@ -1101,50 +1440,62 @@ document.addEventListener('keydown', (e) => {
 	if (onTab) tabs[front].focus();
 });
 
-function overFront(e) {
-	return faces[front].contains(e.target);
-}
+// a link reached with Tab is brought to the reading line
+for (const f of faces)
+	f.addEventListener('focusin', (e) => {
+		const b = e.target.closest('.b');
+		if (!b) return;
+		for (const s of byFace[+f.dataset.i]) {
+			const blk = s.blocks.find((x) => x.el === b);
+			if (blk) {
+				bringIntoView(blk);
+				touch();
+				return;
+			}
+		}
+	});
+
+// a sideways drag or swipe turns the stone; up and down is the page's own scroll
+let dragging = false;
+let down = null;
+let dragTheta0 = 0;
+let lastX = 0;
+let lastT = 0;
+let velX = 0;
+let perPx = 0.003;
+let quietClick = 0;
 
 world.addEventListener('pointerdown', (e) => {
 	if (e.button !== 0 || dragging) return;
-	// up close, a mouse on the text selects it rather than turning the stone
-	if (zoomTo && e.pointerType === 'mouse' && overFront(e)) return;
-	down = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.target, type: e.pointerType };
+	// a mouse on the words selects them; anywhere else on the stone it turns it
+	if (e.pointerType === 'mouse' && e.target instanceof Element && e.target.closest('.b')) return;
+	down = { id: e.pointerId, x: e.clientX, y: e.clientY };
 	lastX = e.clientX;
 	lastT = e.timeStamp;
 	velX = 0;
 });
 
 world.addEventListener('pointermove', (e) => {
-	if (e.pointerType === 'mouse' && fine.matches && !zoomTo) {
-		pointerX = (e.clientX / innerWidth) * 2 - 1;
-		pointerY = (e.clientY / innerHeight) * 2 - 1;
-		wake();
-	}
-	if (down && e.pointerId === down.id && !dragging) {
+	if (!down || e.pointerId !== down.id) return;
+	if (!dragging) {
 		const dx = e.clientX - down.x;
 		const dy = e.clientY - down.y;
-		if (zoomTo && panTop !== panBottom && Math.abs(dy) > 7 && Math.abs(dy) > Math.abs(dx)) {
-			// up close, a vertical drag moves the camera down the side
-			panDragging = true;
-			down.pan = panGoal;
-			world.setPointerCapture(e.pointerId);
-		} else if (Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+		if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.3) {
 			dragging = true;
 			dragTheta0 = theta;
 			omega = 0;
-			world.setPointerCapture(e.pointerId);
+			try {
+				world.setPointerCapture(e.pointerId);
+			} catch {}
 			world.classList.add('grabbing');
 			lastX = e.clientX;
 			lastT = e.timeStamp;
-		} else if (Math.abs(dy) > 10 && !panDragging) down = null;
+		} else if (Math.abs(dy) > 10) {
+			down = null;
+			return;
+		}
 	}
-	if (panDragging && down && e.pointerId === down.id) {
-		panGoal = Math.max(panBottom, Math.min(panTop, down.pan + ((e.clientY - down.y) * zoomDist) / focal));
-		wake();
-		return;
-	}
-	if (dragging && e.pointerId === down.id) {
+	if (dragging) {
 		const dt = Math.max(1, e.timeStamp - lastT);
 		velX = velX * 0.5 + ((e.clientX - lastX) / dt) * 0.5;
 		lastX = e.clientX;
@@ -1154,135 +1505,116 @@ world.addEventListener('pointermove', (e) => {
 		const i = idx(theta);
 		if (i !== front) setFront(i, false);
 		wake();
-		return;
 	}
-	if (e.pointerType === 'mouse' && !zoomTo) hover(e);
 });
 
 function release(e) {
 	if (!down || e.pointerId !== down.id) return;
-	const d = down;
 	down = null;
-	if (panDragging) {
-		panDragging = false;
-		return;
-	}
-	if (dragging) {
-		dragging = false;
-		world.classList.remove('grabbing');
-		// let the flick carry it, then settle on the nearest side
-		const fling = e.timeStamp - lastT > 80 ? 0 : velX * perPx * 1000;
-		omega = still ? 0 : fling;
-		const ahead = theta + fling * 0.24;
-		const start = Math.round(dragTheta0 / Q) * Q;
-		let steps = Math.round((ahead - start) / Q);
-		// a deliberate push a third of the way round is enough to bring the next side on
-		if (!steps && Math.abs(ahead - start) > Q * 0.3) steps = Math.sign(ahead - start);
-		target = start + Math.max(-2, Math.min(2, steps)) * Q;
-		if (still) theta = target;
-		setFront(idx(target), true);
-		touch();
-		return;
-	}
-	tap(e, d);
+	if (!dragging) return;
+	dragging = false;
+	world.classList.remove('grabbing');
+	quietClick = e.timeStamp + 350;
+	// let the flick carry it, then settle on the nearest side
+	const fling = e.timeStamp - lastT > 80 ? 0 : velX * perPx * 1000;
+	omega = still ? 0 : fling;
+	const ahead = theta + fling * 0.24;
+	const start = Math.round(dragTheta0 / Q) * Q;
+	let steps = Math.round((ahead - start) / Q);
+	// a deliberate push a third of the way round is enough to bring the next side on
+	if (!steps && Math.abs(ahead - start) > Q * 0.3) steps = Math.sign(ahead - start);
+	target = start + Math.max(-1, Math.min(1, steps)) * Q;
+	if (still) theta = target;
+	setFront(idx(target), true);
+	settleOn(front);
+	touch();
 }
-
-function tap(e, d) {
-	const onFront = faces[front].contains(d.target);
-	if (zoomTo) {
-		// a tap off the side you are reading (not on its words, nor on the
-		// stone around them) steps back
-		if (onFront || (d.target instanceof Element && d.target.closest('a, button'))) return;
-		if (pick(e.clientX, e.clientY) !== front) stepBack();
-		return;
-	}
-	if (onFront) {
-		zoomIn(d.target instanceof Element ? d.target.closest('.work > li') : null);
-		return;
-	}
-	const f = pick(e.clientX, e.clientY);
-	if (f < 0 || f > 7) return;
-	if (f % 4 === front) zoomIn(null);
-	else turnTo(f % 4);
-}
-
 world.addEventListener('pointerup', release);
 world.addEventListener('pointercancel', (e) => {
 	if (!down || e.pointerId !== down.id) return;
 	down = null;
-	panDragging = false;
 	if (!dragging) return;
 	dragging = false;
 	world.classList.remove('grabbing');
 	target = Math.round(theta / Q) * Q;
 	setFront(idx(target), true);
+	settleOn(front);
 	touch();
 });
+// a swipe that ends on a link is not a tap on it
+world.addEventListener(
+	'click',
+	(e) => {
+		if (e.timeStamp < quietClick) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	},
+	true,
+);
 
-function hover(e) {
-	if (faces[front].contains(e.target)) {
-		world.dataset.over = 'front';
-		return;
-	}
-	const f = pick(e.clientX, e.clientY);
-	world.dataset.over = f < 0 || f > 7 ? '' : f % 4 === front ? 'front' : 'side';
-}
-
-// a wheel or trackpad: up close it moves down the side; at rest, one
-// deliberate scroll turns the stone one side
+// a sideways swipe on a trackpad turns it too
 let wheelSum = 0;
 let wheelLock = 0;
-world.addEventListener(
+addEventListener(
 	'wheel',
 	(e) => {
+		if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.2) return;
 		e.preventDefault();
-		const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
-		if (zoomTo) {
-			panBy((-e.deltaY * k * zoomDist) / focal);
-			return;
-		}
 		if (e.timeStamp < wheelLock) return;
-		wheelSum += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * k;
-		if (Math.abs(wheelSum) > 60) {
+		wheelSum += e.deltaX * (e.deltaMode === 1 ? 16 : 1);
+		if (Math.abs(wheelSum) > 70) {
 			turn(wheelSum > 0 ? 1 : -1);
 			wheelSum = 0;
-			wheelLock = e.timeStamp + 650;
+			wheelLock = e.timeStamp + 700;
 		}
 	},
 	{ passive: false },
 );
 
-// a link reached with Tab, up close, is brought into view
-for (const f of faces) f.addEventListener('focusin', (e) => zoomTo && panTo(e.target));
-
-world.addEventListener('pointerleave', () => {
-	pointerX = 0;
-	pointerY = 0;
-	world.dataset.over = '';
-	wake();
-});
-
+let lastW = 0;
+let lastH = 0;
 addEventListener('resize', () => {
-	layout();
+	const w = innerWidth;
+	const h = innerHeight;
+	// a phone's address bar coming and going: only the canvas needs to grow
+	if (w === lastW && Math.abs(h - lastH) < 140 && narrow.matches === phone) {
+		vh = h;
+		sizeCanvas();
+		sizePage();
+	} else layout();
+	lastW = w;
+	lastH = h;
 	touch();
 });
 
 /* ---------------------------------------------------------------- start */
 
 {
-	// a link to a side (#resume) turns the stone to it
-	const at = SLUGS.indexOf(location.hash.slice(1));
-	if (history.state && history.state.mono) history.replaceState(null, '', location.href);
+	makeMasks();
+	const hash = location.hash;
+	if (history.state && history.state.art && hash !== ART_HASH) history.replaceState(null, '', location.href);
+	art = hash === ART_HASH;
+	if (art) {
+		listIns.el.hidden = true;
+		listIns.el.inert = true;
+		artIns.el.hidden = false;
+		if (!(history.state && history.state.art)) history.replaceState({ art: 1 }, '', ART_HASH);
+	}
+	const at = art ? 0 : SLUGS.indexOf(hash.slice(1));
 	if (at > 0) target = theta = -at * Q;
+	front = shown = idx(target);
+	lastW = innerWidth;
+	lastH = innerHeight;
 	layout();
-	// the embedded face may arrive after the first layout: fit again then
+	setFront(front, false);
+	// the embedded face may arrive after the first layout: measure again then
 	if (document.fonts && document.fonts.ready)
 		document.fonts.ready.then(() => {
 			layout();
 			touch();
 		});
-	setFront(idx(target), false);
 	// it turns into place once on arrival, which also says that it turns
-	if (!still) theta = target + 0.3;
+	if (!still) theta = target + 0.2;
 	touch();
 }

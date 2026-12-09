@@ -99,8 +99,8 @@ function markCurrent() {
 // ---- layout ----
 
 const L = {
-	paper: [0.902, 0.878, 0.827], // #e6e0d3
-	cloth: [0.105, 0.125, 0.16], // a blue-black book cloth
+	paper: [0.914, 0.894, 0.847], // #e9e4d8
+	cloth: [0.084, 0.083, 0.088], // a graphite book cloth, darker than the sea and lighter than the bars
 	sheets: 18,
 	gut: [6, 36, 4, 7],
 	mask: [0, 0, 0, 0],
@@ -117,7 +117,7 @@ function layout() {
 	let W, H, spineS, topS, f, o, Tp, mastZone, navZone;
 	if (!single) {
 		f = 10;
-		o = 6;
+		o = 8;
 		Tp = 18;
 		mastZone = vh < 700 ? 50 : 58;
 		navZone = vh < 700 ? 54 : 62;
@@ -141,7 +141,7 @@ function layout() {
 		const avail = vh - mastZone - navZone - 2 * (f + o) - 4;
 		if (vw < 560) {
 			spineS = 24;
-			W = vw - spineS - f - o - 20;
+			W = vw - spineS - f - o - 34; // leave a strip of the picture showing beside the book
 		} else {
 			W = Math.min(vw - 2 * 64, 540);
 			spineS = Math.round((vw - W) / 2);
@@ -156,7 +156,8 @@ function layout() {
 		const bandH = Math.min(vh - 2 * 64, Math.round(vw / 2.39));
 		barT = barB = Math.floor((vh - bandH) / 2);
 	}
-	const over = Math.round(Math.max(26, Math.min(44, vh * 0.045)));
+	// how far the book reaches past the band into each bar: far enough to read at a glance
+	const over = Math.round(single ? Math.max(40, Math.min(64, vh * 0.07)) : Math.max(44, Math.min(84, vh * 0.085)));
 	const outerTop = topS - f - o;
 	const outerBot = topS + H + f + o;
 	if (single) {
@@ -585,7 +586,7 @@ document.addEventListener('visibilitychange', () => {
 function stepCam(dt) {
 	const dx = cam.tx - cam.x;
 	const dy = cam.ty - cam.y;
-	if (Math.abs(dx) < 0.02 && Math.abs(dy) < 0.02) return false;
+	if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return false;
 	const k = 1 - Math.exp(-dt / 0.5);
 	cam.x += dx * k;
 	cam.y += dy * k;

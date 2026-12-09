@@ -29,7 +29,7 @@ const panels = tabs.map((t) => $(t.getAttribute('aria-controls')));
 let current = 0;
 
 // the swell that rolls down the face after choosing a section
-const surge = { t0: -1, panel: null, top: 0, entered: false };
+const surge = { t0: -1, panel: null, top: 0, height: 0, entered: false };
 
 function select(i, focus) {
 	i = (i + tabs.length) % tabs.length;
@@ -44,10 +44,12 @@ function select(i, focus) {
 	});
 	current = i;
 	panelsBox.scrollTop = 0;
+	moreHint();
 	const p = panels[i];
 	if (water && !reduce) {
 		const fr = face.getBoundingClientRect();
 		surge.top = p.getBoundingClientRect().top - fr.top;
+		surge.height = p.offsetHeight;
 		surge.panel = p;
 		surge.t0 = clock();
 		surge.entered = false;
@@ -57,6 +59,14 @@ function select(i, focus) {
 	buildTextMask();
 	if (reduce) requestStill();
 }
+
+// when a section is taller than the stone (small screens), its foot fades
+// out, so it reads as more to scroll rather than cut off
+function moreHint() {
+	const b = panelsBox;
+	b.classList.toggle('more', b.scrollHeight - b.clientHeight - b.scrollTop > 2);
+}
+panelsBox.addEventListener('scroll', moreHint, { passive: true });
 
 tabs.forEach((t, i) => {
 	t.addEventListener('click', () => select(i));
@@ -157,7 +167,7 @@ function layout() {
 		back = 1100;
 	} else {
 		W = Math.round(Math.min(820, vw - 2 * Math.max(110, vw * 0.12)));
-		H = Math.round(clamp(vh * 0.53, 360, 500));
+		H = Math.round(clamp(vh * 0.63, 360, 500));
 		if (H > vh - 190) H = Math.max(300, vh - 190);
 		T = Math.round(Math.min(vh * 0.2, vh - H - 150));
 		P = 1400;
@@ -188,15 +198,16 @@ function layout() {
 	face.style.width = `${W}px`;
 	face.style.height = `${H}px`;
 	tablist.setAttribute('aria-orientation', phone ? 'horizontal' : 'vertical');
+	moreHint();
 
 	if (!water) return;
 	const dpr = Math.min(window.devicePixelRatio || 1, 2);
 	water.resize(vw, vh, dpr > 1.25 ? dpr * 0.75 : dpr);
 
-	// the long light on the far wall sits where the slab's top reflects it
-	const cx = L + W / 2;
-	const pz = -D * 0.45;
-	const ix = cx - geo.ex0;
+	// the long light on the far wall sits where the front of the slab's top
+	// reflects it, so the top brightens toward the edge and runs straight on
+	// into the bright line of the lip
+	const pz = -D * 0.12;
 	const iy = T - geo.ey0;
 	const iz = pz - P;
 	const t = (geo.wallZ - pz) / iz;
@@ -211,14 +222,13 @@ function layout() {
 		wall: [coveY, Math.max(56, H * 0.16), 2.4, 0.06],
 		bevel: [phone ? 8 : 10, phone ? 4 : 5, 0.2, 0],
 	});
-	void ix;
 	buildTextMask();
 }
 
 /* ---------- the words, as the pool sees them ---------- */
 
 const mask = document.createElement('canvas');
-const mctx = mask.getContext('2d');
+const mctx = mask.getContext('2d', { willReadFrequently: true });
 const range = document.createRange();
 const MASK_SCALE = 0.5;
 const WORD = /\S+/g;
@@ -337,7 +347,7 @@ let nextRing = 0;
 
 function ring(t, amp) {
 	let slot = rings[0];
-	for (const r of rings) if (r.born < slot.born) slot = r;
+	for (let i = 1; i < rings.length; i++) if (rings[i].born < slot.born) slot = rings[i];
 	slot.x = geo.L + geo.W * (0.08 + Math.random() * 0.84);
 	slot.z = 3 + Math.random() * 7;
 	slot.born = t;
@@ -387,7 +397,7 @@ function step(t) {
 	const s = f.surge;
 	if (surge.t0 >= 0) {
 		const age = t - surge.t0;
-		const speed = Math.max(260, geo.H / 1.45);
+		const speed = Math.max(300, geo.H / 1.2);
 		const front = -50 + age * speed;
 		s[0] = front;
 		s[1] = smooth(0, 0.3, age) * (1 - smooth(geo.H * 0.8, geo.H + 70, front));
@@ -401,7 +411,7 @@ function step(t) {
 		}
 		if (surge.panel) {
 			surge.panel.style.setProperty('--rev', `${(front - surge.top + 34).toFixed(1)}px`);
-			if (front - surge.top > surge.panel.offsetHeight + 80) {
+			if (front - surge.top > surge.height + 80) {
 				surge.panel.classList.remove('rev');
 				surge.panel = null;
 			}
@@ -419,7 +429,8 @@ function step(t) {
 		ring(t, 0.7 + Math.random() * 0.3);
 		nextRing = t + 2.6 + Math.random() * 2.6;
 	}
-	for (const r of rings) {
+	for (let i = 0; i < rings.length; i++) {
+		const r = rings[i];
 		r.age = t - r.born;
 		if (r.age > 16) r.amp = 0;
 	}

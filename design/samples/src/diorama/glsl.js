@@ -63,8 +63,8 @@ float grain(vec2 p, float seed) {
 	float g = 0.0;
 	g += (hash21(p * 1.6) - 0.5) * 0.010;                // the tooth of the sheet, at the pixel
 	g += fibres(p) * 0.011;                              // fibres
-	g += (vnoise(p * 0.11 + 7.0) - 0.5) * 0.010;         // formation: the faint mottle of a sheet held to light
-	g += (vnoise(p * 0.028 + 3.0) - 0.5) * 0.014;
+	g += (vnoise(p * 0.11 + 7.0) - 0.5) * 0.008;         // formation: the faint mottle of a sheet held to light
+	g += (vnoise(p * 0.028 + 3.0) - 0.5) * 0.007;
 	return g;
 }
 vec3 paper(vec2 uv, float seed) { return uPaper * (1.0 + grain(uv, seed)); }

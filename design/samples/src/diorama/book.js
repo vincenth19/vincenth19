@@ -17,13 +17,14 @@ const SHADOW_FS = /* glsl */ `
 in vec2 vP;
 uniform vec4 uRect;   // the book's footprint: centre xy, half size xy
 uniform vec2 uOff;    // where the key light throws it
+uniform vec2 uSoft;   // how far the soft shadow spreads, inside and outside the footprint
 out vec4 o;
 float sdBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 void main() {
 	vec2 p = vP - uRect.xy;
 	float key = sdBox(p - uOff, uRect.zw, 14.0);
 	float near = sdBox(p - uOff * 0.3, uRect.zw, 4.0);
-	float a1 = 1.0 - smoothstep(-26.0, 64.0, key);
+	float a1 = 1.0 - smoothstep(uSoft.x, uSoft.y, key);
 	float a2 = 1.0 - smoothstep(-3.0, 12.0, near);
 	float a = 1.0 - (1.0 - 0.62 * a1) * (1.0 - 0.6 * a2);
 	o = vec4(0.0, 0.0, 0.0, a);
@@ -48,6 +49,7 @@ in vec2 vL;
 in vec3 vW;
 uniform vec3 uCloth;
 uniform vec4 uBlock;   // the block of pages on this board, in board coordinates: u0 v0 u1 v1
+uniform vec3 uEdge;    // the board's outer edges: fore-edge u, foot v, head v
 out vec4 o;
 void main() {
 	vec3 N = normalize(vN);
@@ -59,8 +61,10 @@ void main() {
 	vec2 q = max(max(uBlock.xy - vL, vL - uBlock.zw), 0.0);
 	float dist = length(q);
 	float ao = N.z > 0.5 ? 1.0 - 0.55 * exp(-dist / 2.2) : 1.0;
-	// a soft highlight on the board's top edge, where the cloth turns over
-	vec3 c = uCloth * lit * ao * (1.0 + w);
+	// a soft highlight on the board's outer edge, where the cloth turns over it
+	float e = min(uEdge.x - vL.x, min(vL.y - uEdge.y, uEdge.z - vL.y));
+	float rim = N.z > 0.5 ? 0.45 * exp(-max(e, 0.0) / 1.1) : 0.0;
+	vec3 c = uCloth * lit * ao * (1.0 + w + rim);
 	o = vec4(c, 1.0);
 }
 `;
@@ -300,7 +304,14 @@ export function createBook(canvas) {
 		gl.uniformMatrix4fv(P.shadow.u.uVP, false, VP);
 		gl.uniform1f(P.shadow.u.uZ, -Tp - tb - L.lift);
 		gl.uniform4f(P.shadow.u.uRect, L.spine, L.bottom + H / 2, W + f + o, H / 2 + f + o);
-		gl.uniform2f(P.shadow.u.uOff, 16, -24);
+		// on a phone only a narrow strip of the picture shows beside the book: keep its shadow close
+		if (L.single) {
+			gl.uniform2f(P.shadow.u.uOff, 7, -10);
+			gl.uniform2f(P.shadow.u.uSoft, -12.0, 30.0);
+		} else {
+			gl.uniform2f(P.shadow.u.uOff, 16, -24);
+			gl.uniform2f(P.shadow.u.uSoft, -26.0, 64.0);
+		}
 		drawMesh(gl, M.shadow);
 		gl.disable(gl.BLEND);
 
@@ -310,6 +321,7 @@ export function createBook(canvas) {
 		common(P.cloth);
 		gl.uniform3fv(P.cloth.u.uCloth, L.cloth);
 		gl.uniform4f(P.cloth.u.uBlock, 0, -f, W + f, H + f);
+		gl.uniform3f(P.cloth.u.uEdge, W + f + o, -f - o, H + f + o);
 		drawMesh(gl, M['board-1']);
 		drawMesh(gl, M.board1);
 

@@ -3,11 +3,11 @@
 // island, and the sea in two bands. No outlines, no texture: the book is the only
 // thing in the frame with depth. Three layers so it can slide a little behind the book.
 
-const SKY = '#1c2633';
-const HAZE = '#27333f';
-const LAND = '#151d26';
-const SEA = '#121922';
-const SEA_NEAR = '#0f151c';
+const SKY = '#263342';
+const HAZE = '#364453';
+const LAND = '#18212b';
+const SEA = '#1f2a36';
+const SEA_NEAR = '#1b2530';
 
 const M = 40; // overscan, for the parallax
 
@@ -15,7 +15,7 @@ const M = 40; // overscan, for the parallax
 export function picture(w, h, single) {
 	const W = w + 2 * M;
 	const H = h + 2 * M;
-	const hz = M + Math.round(h * (single ? 0.5 : 0.57)); // the horizon
+	const hz = M + Math.round(h * (single ? 0.64 : 0.57)); // the horizon
 	const svg = (body) => `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false">${body}</svg>`;
 
 	const sky = svg(`<rect width="${W}" height="${hz}" fill="${SKY}"/><rect y="${hz - Math.round(h * 0.085)}" width="${W}" height="${Math.round(h * 0.085)}" fill="${HAZE}"/>`);
@@ -32,8 +32,10 @@ export function picture(w, h, single) {
 					: `<path fill="${LAND}" d="M${Math.round(W * 0.84)} ${hz} C${Math.round(W * 0.855)} ${hz - hh * 0.36} ${Math.round(W * 0.885)} ${hz - hh * 0.4} ${Math.round(W * 0.905)} ${hz} Z"/>`),
 		);
 
+	// on a phone only a thin strip of the band shows beside the page, so the sea stays one
+	// tone there: the darker near band would melt into the bar and hide where the band ends
 	const near = hz + Math.round((H - hz) * 0.42);
-	const sea = svg(`<rect y="${hz}" width="${W}" height="${H - hz}" fill="${SEA}"/><rect y="${near}" width="${W}" height="${H - near}" fill="${SEA_NEAR}"/>`);
+	const sea = svg(`<rect y="${hz}" width="${W}" height="${H - hz}" fill="${SEA}"/>` + (single ? '' : `<rect y="${near}" width="${W}" height="${H - near}" fill="${SEA_NEAR}"/>`));
 
 	return { sky, land, sea, margin: M };
 }

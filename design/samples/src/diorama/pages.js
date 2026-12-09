@@ -22,7 +22,7 @@ const jobs = () =>
 	`<ol class="jobs">${resume.jobs
 		.map(
 			(j) =>
-				`<li><span class="when">${esc(j.when)}</span><span class="what"><span class="role">${esc(j.role)}</span><span class="org">${esc(j.org)}${j.where ? `<span class="where">, ${esc(j.where)}</span>` : ''}</span></span></li>`,
+				`<li><span class="when">${esc(j.when)}</span><span class="what"><span class="role">${esc(j.role)}</span><span class="org">${esc(j.org)}${j.where ? `, <span class="where">${esc(j.where)}</span>` : ''}</span></span></li>`,
 		)
 		.join('')}</ol>`;
 

@@ -46,7 +46,7 @@ float bayer8(vec2 a) {
 }
 `;
 
-export const FRAG = `#version 300 es
+export const frag = (P) => `#version 300 es
 precision highp float;
 precision highp int;
 out vec4 outColor;
@@ -94,7 +94,7 @@ float vn3(vec3 p) {
 
 // How deep an edge is broken at s along it: a few big bites, worn everywhere.
 float chip(float s, float seed, float amp) {
-	float big = max(0.0, vn1(s * 6.0 + seed) - 0.58) / 0.42;
+	float big = max(0.0, vn1(s * 5.0 + seed) - 0.62) / 0.38;
 	float mid = vn1(s * 21.0 + seed * 3.1);
 	float fine = vn1(s * 83.0 + seed * 7.7);
 	return amp * (big * big * 1.15 + 0.22 * mid + 0.1 * fine + 0.05);
@@ -121,7 +121,7 @@ float hitStone(vec3 ro, vec3 rd, out int face) {
 	for (int k = 0; k < 12; k++) {
 		vec4 pl = uPl[8 + k];
 		if (pl.w - dot(pl.xyz, p) > 0.07) continue;
-		float amp = k < 4 ? 0.03 : k < 8 ? 0.022 : 0.016;
+		float amp = k < 4 ? 0.022 : k < 8 ? 0.02 : 0.014;
 		float off = pl.w - chip(dot(p, uEdge[k].xyz), uEdge[k].w, amp);
 		float dn = dot(pl.xyz, rd);
 		float num = off - dot(pl.xyz, ro);
@@ -134,16 +134,37 @@ float hitStone(vec3 ro, vec3 rd, out int face) {
 	return (tin <= tout && tin > 0.0) ? tin : -1.0;
 }
 
+// gradient noise: one hash per lattice corner gives its slope
+vec3 grad(vec3 i) {
+	uvec3 u = uvec3(ivec3(i) + 262144);
+	uint h = hashu(u.x ^ hashu(u.y ^ hashu(u.z + 0x9e3779b9u)));
+	return vec3(float(h & 255u), float((h >> 8) & 255u), float((h >> 16) & 255u)) * (2.0 / 255.0) - 1.0;
+}
+float gn3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = p - i;
+	vec3 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float a = dot(grad(i), f);
+	float b = dot(grad(i + vec3(1, 0, 0)), f - vec3(1, 0, 0));
+	float c = dot(grad(i + vec3(0, 1, 0)), f - vec3(0, 1, 0));
+	float d = dot(grad(i + vec3(1, 1, 0)), f - vec3(1, 1, 0));
+	float e = dot(grad(i + vec3(0, 0, 1)), f - vec3(0, 0, 1));
+	float g = dot(grad(i + vec3(1, 0, 1)), f - vec3(1, 0, 1));
+	float h = dot(grad(i + vec3(0, 1, 1)), f - vec3(0, 1, 1));
+	float k = dot(grad(i + vec3(1, 1, 1)), f - vec3(1, 1, 1));
+	return mix(mix(mix(a, b, w.x), mix(c, d, w.x), w.y), mix(mix(e, g, w.x), mix(h, k, w.x), w.y), w.z);
+}
+
 // pits: 0 in one, 1 on the plain stone
 float pits(vec2 q) {
-	q *= 26.0;
+	q *= 24.0;
 	vec2 i = floor(q);
 	vec2 f = q - i;
 	float h = h2(i + 31.0);
-	if (h > 0.3) return 1.0;
-	vec2 c = vec2(h2(i + 7.0), h2(i + 13.0)) * 0.56 + 0.22;
-	float r = 0.07 + 0.15 * h2(i + 19.0);
-	return smoothstep(r * 0.5, r, length(f - c));
+	if (h > 0.075) return 1.0;
+	vec2 c = vec2(h2(i + 7.0), h2(i + 13.0)) * 0.5 + 0.25;
+	float r = 0.05 + 0.09 * h2(i + 19.0);
+	return smoothstep(r * 0.45, r, length(f - c));
 }
 
 void main() {
@@ -159,49 +180,49 @@ void main() {
 		vec3 n = uPl[f].xyz;
 		bool side = f < 4;
 		bool roof = f >= 4 && f < 8;
-		vec3 tg = side ? vec3(n.z, 0.0, -n.x) : normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 0.0));
+		vec3 tg = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 0.0));
 		vec3 bt = cross(n, tg);
-		vec2 uv = vec2(dot(p, tg), dot(p, bt));
+		float u = dot(p, tg);
 
 		// no face is quite flat: broad, shallow undulations tilt the light
-		const float e = 0.03;
-		float b0 = vn2(uv * 4.0);
-		float bx = vn2((uv + vec2(e, 0.0)) * 4.0);
-		float by = vn2((uv + vec2(0.0, e)) * 4.0);
-		vec3 nb = normalize(n + 0.05 * ((b0 - bx) / e * tg + (b0 - by) / e * bt) * 0.25);
+		vec3 nb = normalize(n + 0.09 * (gn3(p * 3.0) * tg + gn3(p * 3.0 + 19.0) * bt));
 
-		// weathering: large clouds, rain streaks down the sides, milky veins
-		float mott = vn3(p * 2.7 + 11.0);
-		float streak = vn2(vec2(uv.x * 38.0, p.y * 1.6));
-		float alb = (0.84 + 0.26 * mott) * (0.9 + 0.18 * streak);
-		float cloud = vn3(p * vec3(3.4, 1.7, 3.4) + 3.1);
-		float vein = abs(vn3(p * vec3(5.0, 2.1, 5.0) + 7.0) * 0.72 + vn3(p * 15.0) * 0.28 - 0.5);
-		float milk = smoothstep(0.62, 0.9, cloud) * 0.11 + (1.0 - smoothstep(0.004, 0.024, vein)) * 0.09;
+		// weathering: broad clouds, faint rain streaks down the sides, and the
+		// milky veins jade has
+		float mott = gn3(p * 2.2 + 11.0);
+		float streak = gn3(vec3(u * 26.0, p.y * 1.2, float(f) * 5.0));
+		float alb = (1.0 + 0.34 * mott) * (1.0 + 0.16 * streak);
+		float cloud = gn3(p * vec3(2.6, 1.4, 2.6) + 3.1);
+		float vein = abs(gn3(p * vec3(3.2, 1.6, 3.2) + 7.0) + 0.45 * gn3(p * 9.0 + 2.0));
+		// veins run in some places only, and fade out along their length
+		float vmask = smoothstep(0.0, 0.25, gn3(p * 1.3 + 41.0));
+		float milk = smoothstep(0.12, 0.45, cloud) * 0.09 + (1.0 - smoothstep(0.003, 0.016, vein)) * 0.08 * vmask;
 
 		vec3 L = uL;
 		float nl = dot(nb, L);
 		float wrap = max(0.0, (nl + 0.28) / 1.28);
 		vec3 V = normalize(uCam - p);
 		vec3 H = normalize(L + V);
-		float spec = pow(max(dot(nb, H), 0.0), roof ? 16.0 : 9.0) * (roof ? 0.42 : 0.045) * step(0.0, nl);
-		float amb = 0.06 + 0.035 * nb.y;
-		float lum = alb * (0.5 * wrap + amb) + milk * (0.35 + 0.65 * wrap) + spec;
-		if (roof) lum *= 1.0 + 0.25 * smoothstep(0.0, 0.34, p.y);
+		float spec = pow(max(dot(nb, H), 0.0), roof ? 14.0 : 10.0) * (roof ? 0.5 : 0.04) * step(0.0, nl);
+		float amb = 0.08 + 0.03 * nb.y;
+		float lum = alb * (0.5 * wrap + amb) + milk * (0.4 + 0.6 * wrap) + spec;
+		// the cap is polished, and brightest toward its point
+		if (roof) lum *= 0.9 + 0.35 * smoothstep(0.0, ${P}, p.y);
 
 		// a side just dressed smooth, after its words were cut away
 		if (side && uDress.w > 0.0 && f == int(uDress.x + 0.5) && p.y < uDress.y && p.y > uDress.z) {
-			float plain = 0.5 * wrap + amb + 0.035;
+			float plain = 0.5 * wrap + amb + 0.04;
 			lum = mix(lum, plain, uDress.w * 0.7);
 		}
 
-		lum *= mix(0.3, 1.0, pits(vec2(uv.x + float(f) * 3.7, p.y)));
+		lum *= mix(0.5, 1.0, pits(vec2(u + float(f) * 3.7, p.y)));
 
 		// thin edges glow, as jade does with light behind it
 		float ed = 1e3;
 		for (int k = 0; k < 12; k++) ed = min(ed, uPl[8 + k].w - dot(uPl[8 + k].xyz, p));
-		lum += 0.13 * exp(-max(ed, 0.0) / 0.011) * (0.45 + 0.55 * wrap);
+		lum += 0.12 * exp(-max(ed, 0.0) / 0.01) * (0.4 + 0.6 * wrap);
 		// a fresh break is paler than the weathered skin
-		if (f >= 8) lum = lum * 0.85 + 0.09;
+		if (f >= 8) lum = lum * 0.85 + 0.08;
 
 		vec3 dg = p - uGlint.xyz;
 		lum += uGlint.w * 1.1 * exp(-dot(dg, dg) * 260.0);

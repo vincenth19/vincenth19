@@ -78,6 +78,15 @@ export function createWater() {
 		return 0;
 	}
 
+	/** Text somewhere straight below: a drop let go here would run over it. */
+	function pathBlocked(px, py, pr) {
+		for (let i = 0; i < nRects; i++) {
+			const o = i * 4;
+			if (px + pr > rects[o] && px - pr < rects[o] + rects[o + 2] && rects[o + 1] + rects[o + 3] > py) return 1;
+		}
+		return 0;
+	}
+
 	function alloc() {
 		for (let i = 0; i < CAP; i++) if (st[i] === 0) return i;
 		// full: take the oldest resting bead
@@ -201,7 +210,8 @@ export function createWater() {
 		}
 
 		// water gathering on the top lip, in the channels between the text
-		for (const s of cfg.sites) {
+		for (let si = 0; si < cfg.sites.length; si++) {
+			const s = cfg.sites[si];
 			if (s.bead < 0 || (st[s.bead] !== 3)) {
 				if (s.wait > 0) {
 					s.wait -= dt;
@@ -236,9 +246,14 @@ export function createWater() {
 			if (s === 1) {
 				nRest++;
 				if (r[i] > cfg.rRun) {
-					st[i] = 2;
-					lastX[i] = x[i];
-					lastY[i] = y[i];
+					// rivulets only start where their way down is clear of words;
+					// elsewhere the bead stays just short of letting go
+					if (pathBlocked(x[i], y[i], r[i])) r[i] = cfg.rRun * 0.97;
+					else {
+						st[i] = 2;
+						lastX[i] = x[i];
+						lastY[i] = y[i];
+					}
 				}
 				continue;
 			}
@@ -255,6 +270,13 @@ export function createWater() {
 			const target = cfg.vMax * drive * (w < 0.3 ? w * 0.4 : w);
 			vy[i] += (target - vy[i]) * Math.min(1, dt * 2.5);
 			const dy = vy[i] * dt;
+			// words ahead (the section changed under it): it stops short
+			if (overText(x[i], y[i] + dy + r[i] * 0.6, r[i])) {
+				st[i] = 1;
+				vy[i] = 0;
+				r[i] = Math.min(r[i], cfg.rRun * 0.97);
+				continue;
+			}
 			y[i] += dy;
 			// rivulets wander a little as they go, by distance, not time
 			dist[i] += dy;
@@ -358,17 +380,18 @@ export function createWater() {
 		}
 	}
 
-	function setText(list) {
+	function setText(list, instant) {
 		nRects = list.length / 4;
 		rects = list;
 		// new words under resting water (the section changed): that water
-		// wicks away quickly, so no bead ever sits on a word like a stray mark
+		// wicks away quickly (at once in the still version), so no bead ever
+		// sits on a word like a stray mark
 		for (let i = 0; i < CAP; i++) {
 			if (!st[i]) continue;
 			over[i] = overText(x[i], y[i], r[i] + 2);
-			if (over[i] && (st[i] === 1 || st[i] === 4)) {
-				if (st[i] === 1) fade[i] = 1;
-				st[i] = 4;
+			if (over[i] && st[i] !== 3) {
+				if (st[i] !== 4) fade[i] = 1;
+				st[i] = instant ? 0 : 4;
 				dryK[i] = 1.6;
 			}
 		}
