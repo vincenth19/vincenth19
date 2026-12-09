@@ -13,8 +13,8 @@
 	--ink: #cfe9d9;      /* letters freshly cut: pale jade */
 	--ink-2: #98c4ab;
 	--ink-3: #82ae96;
-	--groove: rgb(1 8 5 / 0.88);
-	--lip: rgb(150 214 180 / 0.1);
+	--groove: rgb(1 8 5 / 0.95);
+	--lip: rgb(150 214 180 / 0.2);
 	--spark: #effff5;
 	--side: 44px;
 	--fs: 15.5px;
@@ -56,7 +56,7 @@ mark { background: none; color: inherit; }
 .no-gl #stone { visibility: hidden; }
 
 /* who: beside the point of the stone, and it goes up with it */
-.id { position: absolute; left: var(--side); top: 36px; pointer-events: none; transform-origin: 0 0; }
+.id { position: absolute; left: var(--id-x, var(--side)); top: var(--id-y, 36px); pointer-events: none; transform-origin: 0 0; }
 .id h1 { font-size: 11.5px; letter-spacing: .24em; text-transform: uppercase; color: var(--ink); }
 .id p { color: var(--ink-2); margin-top: 4px; font-size: 12.5px; }
 
@@ -68,8 +68,9 @@ mark { background: none; color: inherit; }
 	font-size: var(--fs);
 	line-height: 1.62;
 	color: var(--ink);
-	/* cut letters: the upper wall of each groove is in shadow, its lower lip catches the lamp */
-	text-shadow: 0 -1px 0 var(--groove), 0 1px 0 var(--lip);
+	/* cut letters, lit from the upper left: the groove's upper-left wall is in
+	   shadow, its lower-right wall catches the lamp */
+	text-shadow: -1px -1px 0 var(--groove), 1px 1px 0 var(--lip);
 	user-select: text; -webkit-user-select: text;
 }
 .ins { position: absolute; left: 0; top: 0; width: var(--col); }
@@ -103,7 +104,7 @@ mark { background: none; color: inherit; }
 
 .jobs { margin-top: 3em; }
 .job + .job { margin-top: 2.6em; }
-.job span { display: block; }
+.job > span { display: block; }
 .when { font-size: .8em; letter-spacing: .1em; color: var(--ink-3); margin-bottom: .2em; }
 .role { font-size: 1.12em; }
 .org { color: var(--ink-2); }
@@ -118,8 +119,8 @@ mark { background: none; color: inherit; }
 .art .back { display: inline-flex; align-items: center; gap: 10px; font-size: .74em; letter-spacing: .26em; text-transform: uppercase; color: var(--ink-2); text-decoration: none; padding: .9em 1em .9em 0; }
 .art .back:hover { color: var(--ink); }
 .art .back svg { width: 14px; height: 8px; fill: none; stroke: currentColor; stroke-width: 1.2; }
-.kicker { margin-top: 1.6em; font-size: .74em; letter-spacing: .3em; text-transform: uppercase; color: var(--ink-2); }
-.kicker .meta { letter-spacing: .1em; text-transform: none; color: var(--ink-3); margin-left: 1em; white-space: nowrap; display: inline-block; }
+.kicker { display: flex; flex-wrap: wrap; column-gap: 1.4em; margin-top: 1.6em; font-size: .74em; letter-spacing: .3em; text-transform: uppercase; color: var(--ink-2); }
+.kicker .meta { letter-spacing: .1em; text-transform: none; color: var(--ink-3); white-space: nowrap; }
 .headline { font-size: 2.05em; line-height: 1.18; letter-spacing: -.01em; margin-top: .5em; outline: none; }
 .intro { font-size: 1.06em; margin-top: 1.1em; max-width: 34em; }
 .cmd { margin-top: 1.8em; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .2em 1.2em; padding-left: 1em; border-left: 1px solid rgb(152 196 171 / 0.35); }
@@ -202,7 +203,7 @@ mark { background: none; color: inherit; }
 .turn canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 
 .hint { position: fixed; right: 16px; bottom: 12px; z-index: 3; margin: 0; font-size: 11px; color: rgb(152 196 171 / 0.42); letter-spacing: .02em; pointer-events: none; }
-.hint .touch { display: none; }
+.hint .touch, .hint .short { display: none; }
 @media (hover: none) and (pointer: coarse) { .hint .mouse { display: none; } .hint .touch { display: inline; } }
 .sample { position: fixed; left: 16px; bottom: 12px; z-index: 3; font-size: 11px; color: rgb(152 196 171 / 0.42); text-decoration: none; letter-spacing: .02em; }
 .sample:hover { color: var(--ink-2); }
@@ -216,14 +217,16 @@ mark { background: none; color: inherit; }
 	.nav {
 		left: 0; right: 0; top: auto; bottom: 0; height: calc(var(--bar) + env(safe-area-inset-bottom));
 		display: flex; justify-content: center; align-items: flex-start; padding-top: 4px;
-		/* not quite opaque: some compositors cull a WebGL layer wrongly under an opaque box */
-		background: rgb(4 10 7 / 0.99);
 	}
+	/* the stone and its words end where the bar begins */
+	.world { bottom: calc(var(--bar) + env(safe-area-inset-bottom)); }
 	.nav [role="tablist"] { flex-direction: row; align-items: center; margin-top: 0; }
 	.turn { position: static; margin: 0; width: 44px; height: 44px; }
 	.tab { height: 44px; padding: 0 7px; font-size: 10px; letter-spacing: .15em; }
 	.tab::before { left: 50%; top: auto; bottom: 7px; width: 3px; height: 3px; margin: 0 0 0 -1.5px; }
 	.sample, .hint { bottom: calc(10px + env(safe-area-inset-bottom)); }
+	.hint .long { display: none; }
+	.hint .short { display: inline; }
 	.sample { left: 16px; padding: 13px 0; bottom: calc(-3px + env(safe-area-inset-bottom)); }
 	.pname { font-size: 1.24em; }
 	.work > li + li { margin-top: 3em; }
@@ -293,7 +296,7 @@ mark { background: none; color: inherit; }
 			<p class="b kicker"><span class="nw">Super Space</span> <span class="meta">v0.1.4 · MIT · Omarchy 4</span></p>
 			<h2 class="b headline" id="ss-head" tabindex="-1">Search what you mean</h2>
 			<p class="b intro">Super Space is a Super+Space launcher for Omarchy. It finds apps, files, photos, moments in videos, spoken words and songs by what is in them, entirely on your computer.</p>
-			<div class="b cmd"><code>omarchy plugin add https://github.com/vincenth19/omarchy-super-space --enable</code><button class="copy-btn" type="button" aria-label="Copy install command">Copy</button><p class="said" aria-live="polite"></p></div>
+			<div class="b cmd"><code>omarchy plugin add https://github.com/<wbr>vincenth19/<wbr>omarchy-super-space --enable</code><button class="copy-btn" type="button" aria-label="Copy install command">Copy</button><p class="said" aria-live="polite"></p></div>
 			<p class="b links"><a href="https://github.com/vincenth19/omarchy-super-space">View on GitHub<svg class="ic" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></p>
 
 			<h3 class="b sub">Inside your files</h3>
@@ -368,7 +371,7 @@ mark { background: none; color: inherit; }
 			</ul>
 
 			<h3 class="b sub">One command</h3>
-			<div class="b cmd"><code>omarchy plugin add https://github.com/vincenth19/omarchy-super-space --enable</code><button class="copy-btn" type="button" aria-label="Copy install command">Copy</button><p class="said" aria-live="polite"></p></div>
+			<div class="b cmd"><code>omarchy plugin add https://github.com/<wbr>vincenth19/<wbr>omarchy-super-space --enable</code><button class="copy-btn" type="button" aria-label="Copy install command">Copy</button><p class="said" aria-live="polite"></p></div>
 			<h4 class="b minor">Requirements</h4>
 			<ul class="b dots">
 				<li>Omarchy 4 (Hyprland and its Quickshell shell)</li>
@@ -385,10 +388,10 @@ mark { background: none; color: inherit; }
 				<dt>EmbeddingGemma</dt><dd>310 MB</dd>
 				<dt>EmbeddingGemma image and audio part</dt><dd>555 MB</dd>
 				<dt>whisper base</dt><dd>82 MB</dd>
-				<dt>llama.cpp and whisper.cpp builds</dt><dd>about 19 MB arm64<br>about 28 MB x64</dd>
+				<dt>llama.cpp and whisper.cpp builds</dt><dd><span class="nw">about 19 MB arm64</span><br><span class="nw">about 28 MB x64</span></dd>
 			</dl>
 			<h4 class="b minor">Uninstall</h4>
-			<div class="b cmd"><code>superspace-setup uninstall</code><code>omarchy plugin remove io.github.vincenth19.superspace</code><button class="copy-btn" type="button" aria-label="Copy uninstall commands">Copy</button><p class="said" aria-live="polite"></p></div>
+			<div class="b cmd"><code>superspace-setup uninstall</code><code>omarchy plugin remove io.github.<wbr>vincenth19.<wbr>superspace</code><button class="copy-btn" type="button" aria-label="Copy uninstall commands">Copy</button><p class="said" aria-live="polite"></p></div>
 			<p class="b fine">Run both: a plugin left in place sets itself up again when it next loads.</p>
 			<h4 class="b minor">Licence</h4>
 			<p class="b copy">The code is MIT-licensed. The model is Google’s EmbeddingGemma, under Google’s Gemma terms: setup downloads it, it is not bundled.</p>
@@ -424,7 +427,7 @@ mark { background: none; color: inherit; }
 			<h2 class="b sec">Resume</h2>
 			<p class="b note">Building for web and mobile since 2020, from design to deploy.</p>
 			<ol class="jobs">
-				<li class="b job"><span class="when">2024 – now</span><span class="role">Software Engineer</span><span class="org">Universal Edge AI · Brisbane, AU</span></li>
+				<li class="b job"><span class="when">2024 – now</span><span class="role">Software Engineer</span><span class="org">Universal Edge AI · <span class="nw">Brisbane, AU</span></span></li>
 				<li class="b job"><span class="when">2023</span><span class="role">Front-end Developer Lead</span><span class="org">IFG Life · Indonesia</span></li>
 				<li class="b job"><span class="when">2022</span><span class="role">Project Manager</span><span class="org">Moduit Digital Indonesia</span></li>
 				<li class="b job"><span class="when">2021 – 22</span><span class="role">Software Engineer</span><span class="org">Aigens Technology · Hong Kong / Indonesia</span></li>
@@ -453,7 +456,7 @@ mark { background: none; color: inherit; }
 <div class="spacer" id="spacer" aria-hidden="true"></div>
 
 <p class="sr-only" id="how">Each side of the stone is one section; scroll to read down it. The left and right arrow keys turn the stone to the next side.</p>
-<p class="hint" aria-hidden="true"><span class="mouse">Scroll to read · drag sideways to turn</span><span class="touch">Swipe sideways to turn</span></p>
+<p class="hint" aria-hidden="true"><span class="mouse"><span class="long">Scroll to read · drag</span><span class="short">Drag</span> sideways to turn</span><span class="touch">Swipe sideways to turn</span></p>
 <a class="sample" href="./index.html">Sample 1 · Monolith</a>
 <div class="sr-only" id="live" aria-live="polite"></div>
 <!-- bundle -->

@@ -40,8 +40,11 @@ float bayer2(vec2 a) {
 	a = floor(a);
 	return fract(a.x * 0.5 + a.y * a.y * 0.75);
 }
-// 8 x 8 ordered dither: the finest 2 x 2 step weighs most
+// 8 x 8 ordered dither: the finest 2 x 2 step weighs most. Wrapped into one
+// tile first: far down a long side the offset runs to thousands of pixels,
+// and squaring that in bayer2 would lose the pattern to float precision.
 float bayer8(vec2 a) {
+	a = mod(floor(a), 8.0);
 	return bayer2(0.25 * a) * 0.0625 + bayer2(0.5 * a) * 0.25 + bayer2(a);
 }
 `;

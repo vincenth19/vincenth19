@@ -157,6 +157,7 @@ let col = 500;
 let vw = 1;
 let vh = 1;
 let bar = 0;
+let apexY = 62; // where the point of the stone is on screen one, CSS px
 let frontL = 0; // the face's left edge on screen, and the stone's right edge
 let stoneR = 0;
 
@@ -254,6 +255,7 @@ function layout() {
 	vw = innerWidth;
 	vh = innerHeight;
 	bar = L.bar;
+	apexY = Math.min(L.apexY, Math.round(vh * (phone ? 0.112 : 0.07)));
 	tilt = L.tilt;
 	D = L.D;
 	camX = L.camX;
@@ -267,7 +269,11 @@ function layout() {
 	// the face's width where you read: most of a phone, a calm column on a desk
 	const sideFrac = (camX - W) / (D + 1);
 	if (phone) ppu = Math.round((vw - 26) / (1 + sideFrac));
-	else ppu = Math.round(Math.min(660, Math.max(480, vw * 0.42, Math.min(vw - 300, 560))));
+	else {
+		ppu = Math.min(660, Math.max(480, vw * 0.42, Math.min(vw - 300, 560)));
+		// a short window: small enough that the words begin by the middle of it
+		ppu = Math.round(Math.min(ppu, Math.max(340, (0.55 * vh - apexY) / 0.52)));
+	}
 	const total = ppu * (1 + sideFrac);
 	frontL = phone ? 12 : Math.round((vw - total) / 2);
 	stoneR = frontL + total;
@@ -289,10 +295,15 @@ function layout() {
 		const mid = (lo + hi) / 2;
 		setCamera(mid, 0);
 		project(0, P, 0);
-		if (proj[1] < L.apexY) lo = mid;
+		if (proj[1] < apexY) lo = mid;
 		else hi = mid;
 	}
 	camY0 = (lo + hi) / 2;
+	// the name: beside the point, clear of the cap's slope
+	setCamera(camY0, 0);
+	project(APEX[0], APEX[1], APEX[2]);
+	root.style.setProperty('--id-x', `${Math.round(proj[0] + 0.1 * ppu)}px`);
+	root.style.setProperty('--id-y', `${Math.round(proj[1] - 7)}px`);
 
 	sizeCanvas();
 	measure();
@@ -518,7 +529,7 @@ function placeName() {
 	project(0, P, 0);
 	const y = proj[1];
 	// the name rides with the point of the stone
-	const dy = Math.round((y - L.apexY) * 100) / 100;
+	const dy = Math.round((y - apexY) * 100) / 100;
 	if (dy !== lastIdY) {
 		idEl.style.transform = `translate3d(0, ${dy}px, 0)`;
 		lastIdY = dy;
@@ -621,8 +632,8 @@ let partBuf = null;
 const PALETTE = {
 	uVoid: [4, 10, 7],
 	uJ0: [9, 25, 18],
-	uJ1: [19, 58, 42],
-	uJ2: [46, 113, 84],
+	uJ1: [22, 66, 49],
+	uJ2: [54, 126, 94],
 	uJ3: [160, 207, 181],
 	uSpark: [236, 255, 244],
 };
@@ -1321,7 +1332,8 @@ function frame(now) {
 	if (moved || cutting || flying || glint > 0 || dirty) {
 		const camY = camY0 - S * uy + camOff;
 		setCamera(camY, theta);
-		ditherY = Math.round((camY0 - camY) / uy / pxCss);
+		// only its place in the 8 x 8 dither tile matters
+		ditherY = ((Math.round((camY0 - camY) / uy / pxCss) % 8) + 8) % 8;
 		placeFaces();
 		placeName();
 		if (gl) draw();
