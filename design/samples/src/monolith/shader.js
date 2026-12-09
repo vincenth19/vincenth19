@@ -9,8 +9,8 @@
  * shades what the ray hits, and the shading becomes ink: the cap is stippled,
  * a lit side is hatched by hand (each line its own weight, wobble and breaks),
  * and a side in shadow shows only the grit that catches the raking light. The
- * stipple and grit are placed on the stone itself, and the hatching runs along
- * it, so they hold still as the page scrolls. Each pixel keeps that ink, which face it is on
+ * stipple's grain moves with the stone by whole pixels and the hatching runs
+ * along it, so they hold still as the page scrolls. Each pixel keeps that ink, which face it is on
  * and how lit it is.
  *
  * Pass two draws the outlines (the silhouette and every edge between faces,
@@ -60,6 +60,8 @@ uniform vec4 uGlint;     // where the light catches the cap, and how much
 uniform vec4 uDress;     // a band of a side just dressed smooth: side, top, bottom, amount
 uniform float uCssU;     // stone units per CSS px, across the face where you read
 uniform float uPx;       // CSS px per render px
+uniform float uScroll;   // how far the stone has moved up the screen, whole render px
+uniform float uCell;     // one grain of stipple, render px
 uniform vec3 uInkK;      // how strong: the hatching, the stipple, the grit
 ${COMMON}
 
@@ -134,7 +136,7 @@ float hitStone(vec3 ro, vec3 rd, out int face) {
 // gradient noise: one hash per lattice corner gives its slope
 vec3 grad(vec3 i) {
 	uvec3 u = uvec3(ivec3(i) + 262144);
-	uint h = hashu(u.x ^ hashu(u.y ^ hashu(u.z + 0x9e3779b9u)));
+	uint h = hashu(u.x * 0x8da6b343u ^ u.y * 0xd8163841u ^ u.z * 0xcb1ab31fu);
 	return vec3(float(h & 255u), float((h >> 8) & 255u), float((h >> 16) & 255u)) * (2.0 / 255.0) - 1.0;
 }
 float gn3(vec3 p) {
@@ -168,7 +170,7 @@ float hatch(vec2 a, float dens) {
 	float sf = (a.y + r3 * 97.0) / seg;
 	float gap = step(h2(vec2(li, floor(sf) + 517.0)), 0.2 + (1.0 - dens) * 0.5);
 	float w = dens * (0.18 + r3 * 0.22) * (0.35 + 0.65 * sin(3.1416 * fract(sf)));
-	float fw = max(fwidth(a.x), 1e-4);
+	float fw = uPx / 3.6; // a.x is screen x in line spacings: its change per pixel
 	return (1.0 - gap) * clamp((w - fv) / fw + 0.5, 0.0, 1.0);
 }
 
@@ -191,14 +193,18 @@ void main() {
 	// no face is quite flat: broad, shallow swells tilt the light, and a fine
 	// grit shows only where the light rakes across it
 	vec3 nb = normalize(n + 0.09 * (gn3(p * 3.0) * tg + gn3(p * 3.0 + 19.0) * bt));
-	vec3 q = p * 46.0;
-	vec3 ng = normalize(nb + 0.22 * (gn3(q) * tg + gn3(q + 7.3) * bt));
 	float tone = max(dot(nb, uL), 0.0);
-	float rel = dot(ng - n, uL);
+	// the grit, only where it shows (not on the breaks)
+	float rel = 0.0;
+	if (f < 8) {
+		vec3 q = p * 46.0;
+		vec3 ng = normalize(nb + 0.22 * (gn3(q) * tg + gn3(q + 7.3) * bt));
+		rel = dot(ng - n, uL);
+	}
 
-	// where on the stone, in CSS px of the face where you read
-	vec2 a = vec2(dot(p, tg), side ? p.y : dot(p, bt)) / uCssU;
-	float grain = h2(floor(a / 0.75) + vec2(float(f) * 977.0, 0.0));
+	// the stipple's grain: on the screen, moved with the stone by whole pixels,
+	// so it travels rigidly as the page scrolls instead of fizzing
+	float grain = h2(floor((fc - vec2(0.0, uScroll)) / uCell) + vec2(float(f) * 977.0, 0.0));
 
 	float ink;
 	if (roof) {
@@ -211,7 +217,8 @@ void main() {
 		ink = step(grain, tone * 0.9 + 0.08) * uInkK.y;
 	} else {
 		// a side: hatched where it is lit, only its grit where it is not
-		ink = hatch(vec2(fc.x * uPx / 3.6, a.y), smoothstep(0.15, 0.95, tone + rel * 1.5)) * uInkK.x;
+		// across in screen px (a side seen edge-on does not moire), along the stone (it holds still as you scroll)
+		ink = hatch(vec2(fc.x * uPx / 3.6, p.y / uCssU), smoothstep(0.15, 0.95, tone + rel * 1.5)) * uInkK.x;
 		float grit = smoothstep(0.05, 0.16, rel) * 0.4;
 		// a band just dressed smooth, after its words were cut away
 		if (uDress.w > 0.0 && f == int(uDress.x + 0.5) && p.y < uDress.y && p.y > uDress.z) grit *= 1.0 - 0.85 * uDress.w;

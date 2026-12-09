@@ -241,14 +241,28 @@ const grain = () => (phone ? 1.5 : 2);
 function sizeCanvas() {
 	// the screen's own pixels (up to two to a CSS px): the outlines are a pixel
 	// or two wide, as sharp as the type on the stone
-	const dpr = Math.min(window.devicePixelRatio || 1, 2);
+	// within a budget of pixels, so a big 2x screen does not cost four times a 1x one
+	const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.2e6 / (vw * vh))));
 	pxCss = 1 / dpr;
+	watchDpr();
 	rw = Math.ceil(vw * dpr);
 	rh = Math.ceil(vh * dpr);
 	canvas.width = rw;
 	canvas.height = rh;
 	canvas.style.width = `${rw * pxCss}px`;
 	canvas.style.height = `${rh * pxCss}px`;
+}
+
+// moving the window to a screen of another density fires no resize
+let dprQuery = null;
+function watchDpr() {
+	if (dprQuery) dprQuery.removeEventListener('change', onDpr);
+	dprQuery = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+	dprQuery.addEventListener('change', onDpr);
+}
+function onDpr() {
+	sizeCanvas();
+	touch();
 }
 
 function layout() {
@@ -270,14 +284,18 @@ function layout() {
 
 	// the face's width where you read: most of a phone, a calm column on a desk
 	const sideFrac = (camX - W) / (D + 1);
-	if (phone) ppu = Math.round((vw - 26) / (1 + sideFrac));
+	if (phone) {
+		// a phone on its side: short, so the point stays below the name and the words start by mid-screen
+		if (vh < 500) apexY = Math.max(apexY, 74);
+		ppu = Math.round(Math.min((vw - 26) / (1 + sideFrac), Math.max(300, (0.55 * (vh - bar) - apexY) / 0.52)));
+	}
 	else {
 		ppu = Math.min(660, Math.max(480, vw * 0.42, Math.min(vw - 300, 560)));
 		// a short window: small enough that the words begin by the middle of it
 		ppu = Math.round(Math.min(ppu, Math.max(340, (0.55 * vh - apexY) / 0.52)));
 	}
 	const total = ppu * (1 + sideFrac);
-	frontL = phone ? 12 : Math.round((vw - total) / 2);
+	frontL = phone ? Math.max(12, Math.round((vw - total) / 2)) : Math.round((vw - total) / 2);
 	stoneR = frontL + total;
 	focal = (ppu * D) / Math.cos(tilt);
 	uy = 1 / (ppu * Math.cos(tilt));
@@ -404,7 +422,7 @@ function toTop() {
 /** Scrolls so a block of words sits on the reading line, if it is not comfortably in view. */
 function bringIntoView(b) {
 	const yb = CONTENT_TOP - (b.by + Math.min(b.h, vh * 0.4) / 2) * uy;
-	setCamera(camY0 - scrollNow() * uy + camOff, theta);
+	setCamera(camY0 - scrollNow() * uy, theta);
 	const i = front;
 	wordsAt(i, 0, b.by);
 	project(pt[0], pt[1], pt[2]);
@@ -506,7 +524,7 @@ function placeFaces() {
 		const ey = camL[1] - pt[1];
 		const ez = camL[2] - pt[2];
 		const facing = (NX[i] * ex + NZ[i] * ez) / Math.hypot(ex, ey, ez);
-		const vis = facing > 0.04;
+		const vis = root.classList.contains('no-gl') ? i === front : facing > 0.04;
 		if (vis !== lastVis[i]) {
 			el.style.visibility = vis ? 'visible' : 'hidden';
 			lastVis[i] = vis;
@@ -733,12 +751,15 @@ function head(x, y, z, a, kind) {
 /* ---------------------------------------------------------------- draw */
 
 let glint = 0;
+let scrollPx = 0; // how far the stone has moved up the screen, whole render px: the grain rides with it
 function draw() {
 	sizeGBuffer();
 	const ppR = [ppx / pxCss, (rh * pxCss - ppy) / pxCss];
 
 	// pass one: the stone, as ink, face and light
 	gl.bindFramebuffer(gl.FRAMEBUFFER, gFbo);
+	// every texel is rewritten: a tiled GPU need not load the old ones first
+	gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
 	gl.viewport(0, 0, rw, rh);
 	gl.useProgram(stoneProg);
 	gl.bindVertexArray(quadVao);
@@ -754,6 +775,8 @@ function draw() {
 	gl.uniform4f(U.uDress, 0, dress.top, dress.bottom, dress.amount);
 	gl.uniform1f(U.uCssU, 1 / ppu);
 	gl.uniform1f(U.uPx, pxCss);
+	gl.uniform1f(U.uScroll, scrollPx);
+	gl.uniform1f(U.uCell, Math.max(1, Math.round(0.75 / pxCss)));
 	gl.drawArrays(gl.TRIANGLES, 0, 3);
 
 	// pass two: the outlines, and the ink on the dark
@@ -812,6 +835,21 @@ if (gl) {
 	}
 }
 if (!gl) root.classList.add('no-gl');
+// a lost context (a sleeping GPU, a driver reset): words on a plain page until it comes back
+canvas.addEventListener('webglcontextlost', (e) => {
+	e.preventDefault();
+	root.classList.add('no-gl');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+	try {
+		gW = gH = 0;
+		initGL();
+		root.classList.remove('no-gl');
+	} catch (e) {
+		console.warn(e);
+	}
+	touch();
+});
 
 /* ---------------------------------------------------------------- the glint */
 
@@ -830,21 +868,13 @@ function glintAtTime(t) {
 		glintAt = Infinity;
 		return 0;
 	}
-	let lo = 1e9;
-	let hi = -1e9;
-	let a = corners[0];
-	let b = corners[0];
-	for (const c of corners) {
-		project(c[0], c[1], c[2]);
-		if (proj[0] < lo) {
-			lo = proj[0];
-			a = c;
-		}
-		if (proj[0] > hi) {
-			hi = proj[0];
-			b = c;
-		}
-	}
+	// the two corners of the roof that faces you, left one first
+	let a = corners[(front + 3) % 4];
+	let b = corners[front];
+	project(a[0], a[1], a[2]);
+	const xa = proj[0];
+	project(b[0], b[1], b[2]);
+	if (xa > proj[0]) [a, b] = [b, a];
 	const e = s * s * (3 - 2 * s);
 	const from = e < 0.5 ? a : APEX;
 	const to = e < 0.5 ? APEX : b;
@@ -1119,9 +1149,10 @@ function finishChisel() {
 		resetBlock(b);
 		if (keep) b.el.classList.add('settle');
 	}
+	// the side's own inert and aria-hidden already cover it while it is turned away
 	to.el.hidden = false;
-	to.el.inert = front !== 0;
-	if (front === 0) to.el.removeAttribute('aria-hidden');
+	to.el.inert = false;
+	to.el.removeAttribute('aria-hidden');
 	dress.amount = 0;
 	hCount = 0;
 	tr = null;
@@ -1137,9 +1168,10 @@ function swapPlain(from, to) {
 		from.el.hidden = true;
 		from.el.style.opacity = '';
 		to.el.hidden = false;
-		to.el.inert = front !== 0;
-		if (front === 0) to.el.removeAttribute('aria-hidden');
-		toTopFor(to);
+		to.el.inert = false;
+		to.el.removeAttribute('aria-hidden');
+		if (front === 0) toTopFor(to);
+		else sizePage();
 		dirty = true;
 		touch();
 		if (front === 0) {
@@ -1159,10 +1191,14 @@ function swapPlain(from, to) {
 	}, 300);
 }
 
+let pushedArt = false; // this visit made the article's history entry
 function openArticle(push) {
 	if (art) return;
 	art = true;
-	if (push) history.pushState({ art: 1 }, '', ART_HASH);
+	if (push) {
+		history.pushState({ art: 1 }, '', ART_HASH);
+		pushedArt = true;
+	}
 	if (front !== 0) turnTo(0);
 	rechisel(listIns, artIns);
 	live.textContent = 'Super Space. Search what you mean.';
@@ -1171,6 +1207,7 @@ function openArticle(push) {
 function closeArticle(replace) {
 	if (!art) return;
 	art = false;
+	pushedArt = false;
 	if (replace) history.replaceState({ side: 0 }, '', '#projects');
 	rechisel(artIns, listIns);
 	live.textContent = 'Projects';
@@ -1178,7 +1215,8 @@ function closeArticle(replace) {
 
 /** Back from the article: through history when opening it made an entry, so the browser's Back agrees. */
 function backToList() {
-	if (history.state && history.state.art) history.back();
+	// arriving on a link to the article, Back would leave the site: change the page in place
+	if (pushedArt && history.state && history.state.art) history.back();
 	else closeArticle(true);
 }
 
@@ -1318,9 +1356,10 @@ function frame(now) {
 	if (moved || cutting || flying || glint > 0 || dirty) {
 		const camY = camY0 - S * uy + camOff;
 		setCamera(camY, theta);
+		scrollPx = Math.round((camY0 - camY) / uy / pxCss);
 		placeFaces();
 		placeName();
-		if (gl) draw();
+		if (gl && !gl.isContextLost()) draw();
 	}
 	dirty = false;
 	if (!moved && !cutting && !flying && glint === 0 && !dragging && glintAt === Infinity) {
@@ -1439,6 +1478,7 @@ document.addEventListener('keydown', (e) => {
 // a link reached with Tab is brought to the reading line
 for (const f of faces)
 	f.addEventListener('focusin', (e) => {
+		if (!e.target.matches(':focus-visible')) return;
 		const b = e.target.closest('.b');
 		if (!b) return;
 		for (const s of byFace[+f.dataset.i]) {
@@ -1522,8 +1562,14 @@ function release(e) {
 	target = start + Math.max(-1, Math.min(1, steps)) * Q;
 	if (still) theta = target;
 	setFront(idx(target), true);
+	sayIfTurned();
 	settleOn(front);
 	touch();
+}
+/** The drag already moved front along as it went, so setFront saw no change: say where it ended. */
+function sayIfTurned() {
+	const was = idx(Math.round(dragTheta0 / Q) * Q);
+	if (front !== was) live.textContent = `${SECTIONS[front]}, side ${front + 1} of 4`;
 }
 world.addEventListener('pointerup', release);
 world.addEventListener('pointercancel', (e) => {
@@ -1534,6 +1580,7 @@ world.addEventListener('pointercancel', (e) => {
 	world.classList.remove('grabbing');
 	target = Math.round(theta / Q) * Q;
 	setFront(idx(target), true);
+	sayIfTurned();
 	settleOn(front);
 	touch();
 });
@@ -1575,9 +1622,11 @@ addEventListener('resize', () => {
 	const h = innerHeight;
 	// a phone's address bar coming and going: only the canvas needs to grow
 	if (w === lastW && Math.abs(h - lastH) < 140 && narrow.matches === phone) {
+		const keep = lastS;
 		vh = h;
 		sizeCanvas();
 		sizePage();
+		if (keep > window.scrollY) window.scrollTo(0, Math.min(keep, sMax));
 	} else layout();
 	lastW = w;
 	lastH = h;

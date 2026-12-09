@@ -68,9 +68,9 @@ mark { background: none; color: inherit; }
 	font-size: var(--fs);
 	line-height: 1.62;
 	color: var(--ink);
-	/* cut letters, lit from the upper left: the groove's upper-left wall is in
-	   shadow, its lower-right wall catches the lamp */
-	text-shadow: -1px -1px 0 var(--groove), 1px 1px 0 var(--lip);
+	/* cut letters, lit from the upper right: the groove's upper-right wall is in
+	   shadow, its lower-left wall catches the light */
+	text-shadow: 1px -1px 0 var(--groove), -1px 1px 0 var(--lip);
 	user-select: text; -webkit-user-select: text;
 }
 .ins { position: absolute; left: 0; top: 0; width: var(--col); }
@@ -204,7 +204,7 @@ mark { background: none; color: inherit; }
 .turn svg { display: block; }
 .turn.prev svg { transform: scaleX(-1); }
 
-.hint { position: fixed; right: 16px; bottom: 12px; z-index: 3; margin: 0; font-size: 11px; color: rgb(167 182 172 / 0.42); letter-spacing: .02em; pointer-events: none; }
+.hint { position: fixed; right: 10px; bottom: 10px; padding: 2px 6px; background: var(--void); z-index: 3; margin: 0; font-size: 11px; color: rgb(167 182 172 / 0.42); letter-spacing: .02em; pointer-events: none; }
 .hint .touch, .hint .short { display: none; }
 @media (hover: none) and (pointer: coarse) { .hint .mouse { display: none; } .hint .touch { display: inline; } }
 .sample { position: fixed; left: 16px; bottom: 12px; z-index: 3; font-size: 11px; color: rgb(167 182 172 / 0.42); text-decoration: none; letter-spacing: .02em; }
@@ -217,6 +217,7 @@ mark { background: none; color: inherit; }
 	.id h1 { font-size: 10.5px; }
 	.id p { font-size: 12px; margin-top: 3px; }
 	.nav {
+		z-index: 4; /* above the sample link, whose box reaches up into the bar */
 		left: 0; right: 0; top: auto; bottom: 0; height: calc(var(--bar) + env(safe-area-inset-bottom));
 		display: flex; justify-content: center; align-items: flex-start; padding-top: 4px;
 	}
