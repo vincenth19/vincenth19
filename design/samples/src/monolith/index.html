@@ -149,7 +149,7 @@ mark { background: none; color: inherit; }
 .scopes { margin-top: 1em; }
 .scopes li { color: var(--ink-2); }
 .scopes mark { color: var(--ink); }
-.pairs { margin-top: 1.3em; display: grid; grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr); gap: .55em 1.6em; } /* a long name wraps before a value leaves the column */
+.pairs { margin-top: 1.3em; display: grid; grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr); gap: .55em 1.6em; } /* a long name wraps before a value leaves the column */
 .pairs dt { color: var(--ink-3); padding-top: .1em; }
 .pairs dd { color: var(--ink-2); }
 .pairs code { color: var(--ink); }
@@ -250,7 +250,7 @@ mark { background: none; color: inherit; }
 	.nav {
 		z-index: 4; /* above the sample link, whose box reaches up into the bar */
 		left: 0; right: 0; top: auto; bottom: 0; height: calc(var(--bar) + env(safe-area-inset-bottom));
-		display: flex; justify-content: center; align-items: flex-start; padding: 4px 92px 0 0;
+		display: flex; justify-content: safe center; align-items: flex-start; padding: 4px 92px 0 0;
 		pointer-events: none; /* only the tabs take taps: the link under the bar's corner stays live */
 	}
 	.nav [role="tablist"] { pointer-events: auto; }
@@ -280,6 +280,11 @@ mark { background: none; color: inherit; }
 	.mail { padding: .7em 0; }
 	.art .back { padding: 1.4em 1em 1.4em 0; }
 	.copy-btn { padding: 1.2em 0 1.2em 1em; margin: -1.2em 0; }
+}
+/* the narrowest phones: the tabs close up, and the hint gives way to the link and the sign */
+@media (max-width: 349px) {
+	.tab { padding: 0 3px; letter-spacing: .08em; }
+	.hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
 	.tab, .tab::before, .face a, .mk, .sign .board { transition: none !important; }

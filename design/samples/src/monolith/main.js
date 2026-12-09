@@ -102,6 +102,7 @@ const live = $('#live');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 let still = motion.matches;
 const narrow = matchMedia('(max-width: 759px), (max-aspect-ratio: 4/5)');
+const touchOnly = matchMedia('(hover: none) and (pointer: coarse)'); // a phone or tablet, whichever way up
 
 // every inscription, and the blocks it is cut as
 const inscriptions = [...document.querySelectorAll('.ins')].map((el) => ({
@@ -1996,7 +1997,9 @@ function stepCam(dt) {
 
 function setFront(i, say) {
 	const from = front;
-	const had = from !== i && faces[from].contains(document.activeElement);
+	// the focus goes with the side: from its words, or from its tab (a turn that came from Back, a drag)
+	const a = document.activeElement;
+	const had = from !== i && (faces[from].contains(a) || a === tabs[from]);
 	front = i;
 	faces.forEach((f, k) => {
 		const on = k === i;
@@ -2405,8 +2408,9 @@ let lastW = 0;
 addEventListener('resize', () => {
 	const w = innerWidth;
 	const h = innerHeight;
-	// a phone's address bar coming and going: only the canvas needs to grow
-	if (phone && narrow.matches && w === lastW && Math.abs(h - layoutH) < 140) {
+	// a phone's (or tablet's) address bar coming and going: only the canvas needs to grow;
+	// a desktop window made shorter is laid out again
+	if (narrow.matches === phone && (phone || touchOnly.matches) && w === lastW && Math.abs(h - layoutH) < 140) {
 		const keep = lastS;
 		vh = h;
 		sizeCanvas();
