@@ -169,13 +169,16 @@ function fit() {
 	const cr = Math.cos(a.rest);
 	const sr = Math.sin(a.rest);
 	const zAt = (ox, oz) => -sr * ox + cr * oz;
-	const yAt = (cssY, z) => heightFor((cssH / 2 - cssY) * view.dpr, z, focal, ELEV);
 	const mid = (el) => {
 		const b = el.getBoundingClientRect();
 		return (b.top + b.bottom) / 2 - r.top;
 	};
+	// the camera looks at the middle of the open section's words; every shape
+	// is placed from there, so a change of section never moves the old one
+	view.cy = mid(panels[SECTIONS.indexOf(section)]);
+	const yAt = (cssY, z) => heightFor((view.cy - cssY) * view.dpr, z, focal, ELEV);
 	// a part is about half as tall as its words
-	const k = stacked.matches ? 0.44 : 0.5;
+	const k = stacked.matches ? 0.44 : 0.42;
 	const half = (h) => (k * h) / 2 / view.pxu / Math.cos(ELEV);
 
 	const pz = [zAt(-0.03, 0.02), zAt(0.05, -0.03), zAt(-0.03, 0.02)];
@@ -219,12 +222,11 @@ function measure() {
 	renderer.resize(cssW, cssH, dpr, phone ? 5 : 6, phone ? 9 : 10);
 	view.dpr = dpr;
 	view.cx = cssW * 0.5;
-	view.cy = cssH * 0.5;
 	// the slabs span a little under 1.5 units; leave room for the drift
 	view.pxu = cssW / (phone ? 2.1 : 2.05);
-	view.depth = phone ? 0.5 : 0.34;
+	view.depth = phone ? 0.5 : 0.3;
 	// a phone's narrow strip is looked at from higher, so the tops show
-	const e = phone ? 0.56 : 0.44;
+	const e = phone ? 0.56 : 0.4;
 	a.elevT += e - ELEV;
 	a.elev += e - ELEV;
 	ELEV = e;
@@ -249,17 +251,14 @@ function pick(y) {
 // ---- turning it by hand ---------------------------------------------------
 
 let lastX = 0;
-let lastY = 0;
 let lastT = 0;
 let downX = 0;
-let downY = 0;
 let moved = false;
 canvas.addEventListener('pointerdown', (e) => {
 	if (e.button !== 0) return;
 	dragging = true;
 	moved = false;
 	downX = lastX = e.clientX;
-	downY = lastY = e.clientY;
 	lastT = e.timeStamp;
 	a.vel = 0;
 	canvas.setPointerCapture(e.pointerId);
@@ -275,7 +274,6 @@ canvas.addEventListener('pointermove', (e) => {
 	const dx = e.clientX - lastX;
 	const dt = Math.max(8, e.timeStamp - lastT) / 1000;
 	lastX = e.clientX;
-	lastY = e.clientY;
 	lastT = e.timeStamp;
 	if (Math.abs(e.clientX - downX) > 6) moved = true;
 	const turn = dx * 0.0085;
@@ -292,8 +290,9 @@ function release(e) {
 	canvas.classList.remove('dragging');
 	if (e.timeStamp - lastT > 80) a.vel = 0;
 	if (!moved) {
-		// a tap on a slab or a step picks out its words
-		if (e.type === 'pointerup') {
+		// a tap on a slab or a step picks out its words (a mouse does that by
+		// hovering already)
+		if (e.type === 'pointerup' && e.pointerType !== 'mouse') {
 			const i = pick(e.clientY + scrollY - top);
 			setFocus(i === focus ? -1 : i);
 		}

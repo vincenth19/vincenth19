@@ -107,15 +107,22 @@ vec2 ring(vec3 p) {
 	return vec2(length(t) - 0.1, 0.0);
 }
 
-// x: distance, y: part of the dominant shape
+// x: distance, y: part of the dominant shape. A shape on its way out is worn
+// away (its surface pulled in) and one on its way in grows the same way, and
+// the two are melted together, so a change reads as one object reshaping.
+float smin(float a, float b, float k) {
+	float h = max(k - abs(a - b), 0.0) / k;
+	return min(a, b) - h * h * k * 0.25;
+}
+float wear(float w) { float u = 1.0 - w; return 0.36 * u * u; }
 vec2 map(vec3 pw) {
 	vec3 p = uObj * pw;
-	float d = 0.0;
+	float d = 1e9;
 	float part = 0.0;
-	if (uW.x > 0.002) { vec2 r = slabs(p, uDom == 0.0 ? uFocus : -1.0); d += uW.x * r.x; if (uDom == 0.0) part = r.y; }
-	if (uW.y > 0.002) { vec2 r = sheet(p);                                d += uW.y * r.x; if (uDom == 1.0) part = r.y; }
-	if (uW.z > 0.002) { vec2 r = steps(p, uDom == 2.0 ? uFocus : -1.0); d += uW.z * r.x; if (uDom == 2.0) part = r.y; }
-	if (uW.w > 0.002) { vec2 r = ring(p);                                 d += uW.w * r.x; if (uDom == 3.0) part = r.y; }
+	if (uW.x > 0.002) { vec2 r = slabs(p, uDom == 0.0 ? uFocus : -1.0); d = smin(d, r.x + wear(uW.x), 0.12); if (uDom == 0.0) part = r.y; }
+	if (uW.y > 0.002) { vec2 r = sheet(p);                                d = smin(d, r.x + wear(uW.y), 0.12); if (uDom == 1.0) part = r.y; }
+	if (uW.z > 0.002) { vec2 r = steps(p, uDom == 2.0 ? uFocus : -1.0); d = smin(d, r.x + wear(uW.z), 0.12); if (uDom == 2.0) part = r.y; }
+	if (uW.w > 0.002) { vec2 r = ring(p);                                 d = smin(d, r.x + wear(uW.w), 0.12); if (uDom == 3.0) part = r.y; }
 	return vec2(d, part);
 }
 

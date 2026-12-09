@@ -118,6 +118,8 @@ a:hover { text-decoration-color: currentColor; }
 .sample {
 	position: fixed; left: 16px; bottom: 14px; z-index: 2;
 	font-size: 11px; line-height: 1; color: #4b4943; text-decoration: none; letter-spacing: .02em;
+	/* words scrolling under it pass behind, not through it */
+	background: var(--bg); padding: 4px 6px; margin: -4px -6px;
 }
 .sample:hover { color: var(--dim); }
 
@@ -159,11 +161,11 @@ a:hover { text-decoration-color: currentColor; }
 	<p>Build full-stack web and mobile apps.</p>
 </header>
 <nav class="tabs-nav" aria-label="Sections">
-		<div class="tabs" role="tablist" aria-label="Sections">
-			<button role="tab" id="t-projects" aria-controls="p-projects" aria-selected="true" data-s="projects">Projects</button>
-			<button role="tab" id="t-writing" aria-controls="p-writing" aria-selected="false" tabindex="-1" data-s="writing">Writing</button>
-			<button role="tab" id="t-resume" aria-controls="p-resume" aria-selected="false" tabindex="-1" data-s="resume">Resume</button>
-			<button role="tab" id="t-contact" aria-controls="p-contact" aria-selected="false" tabindex="-1" data-s="contact">Contact</button>
+	<div class="tabs" role="tablist" aria-label="Sections">
+		<button role="tab" id="t-projects" aria-controls="p-projects" aria-selected="true" data-s="projects">Projects</button>
+		<button role="tab" id="t-writing" aria-controls="p-writing" aria-selected="false" tabindex="-1" data-s="writing">Writing</button>
+		<button role="tab" id="t-resume" aria-controls="p-resume" aria-selected="false" tabindex="-1" data-s="resume">Resume</button>
+		<button role="tab" id="t-contact" aria-controls="p-contact" aria-selected="false" tabindex="-1" data-s="contact">Contact</button>
 	</div>
 </nav>
 <main class="body" id="content">
