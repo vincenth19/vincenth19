@@ -65,7 +65,8 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 	}
 
 	function syncGrabs() {
-		const at = T ? T.to : cur;
+		// only a committed turn counts: a peeking corner must not hide the edge it is lifted from
+		const at = T && T.kind === 'auto' ? T.to : cur;
 		el.grabL.disabled = at <= 0;
 		el.grabR.disabled = at >= count - 1;
 	}
@@ -201,7 +202,9 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 			setLeaf(L, dir > 0 ? 0 : 1, dir);
 		}
 		T = { from, to, dir, leaves, kind, g: 0, tw: null };
-		onSection(to);
+		// a corner lifted on hover, or a page held by the hand, is not yet a choice:
+		// the pins and the address change only once the turn is on its way
+		if (kind === 'auto') onSection(to);
 		syncGrabs();
 		return T;
 	}
@@ -294,6 +297,8 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 				// a click on the corner that was peeking: carry on from where it is
 				if (T.to === to) {
 					T.kind = 'auto';
+					onSection(to);
+					syncGrabs();
 					tween(1, 900 * (1 - T.g) + 200, easeOut);
 					return;
 				}
@@ -398,6 +403,8 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 		setTimeout(() => (suppressClick = false), 0);
 		if (T.g > 0.32 || v > 0.35) {
 			T.kind = 'auto';
+			onSection(T.to);
+			syncGrabs();
 			tween(1, 700 * (1 - T.g) + 160, easeOut);
 		} else {
 			T.kind = 'auto';

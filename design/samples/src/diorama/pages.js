@@ -46,7 +46,6 @@ const socialList = () =>
 const soon = () =>
 	`<div class="soon"><h3>${esc(writing.soon.title)}</h3><p>${esc(writing.soon.body)}</p><div class="ruled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>`;
 
-const folio = (i) => `<span class="folio" aria-hidden="true">${glyph(sections[i].id)}</span>`;
 // the small curled arrow in an outer corner: this page can be turned
 const curl = (i, side) =>
 	(side === 'r' ? i < sections.length - 1 : i > 0) ? `<span class="curl ${side}" aria-hidden="true"></span>` : '';
@@ -79,9 +78,9 @@ export function page(i, side, mode) {
 	const k = `${mode}${side}${i}`;
 	let html = cache.get(k);
 	if (html) return html;
-	if (mode === 'spread') html = `<div class="pg pg-${sections[i].id}">${spread[i][side === 'l' ? 0 : 1]()}</div>${folio(i)}${curl(i, side)}`;
-	else if (side === 'r') html = `<div class="pg pg-${sections[i].id} one">${single[i]()}</div>${folio(i)}${curl(i, 'r')}`;
-	else html = `${folio(i)}`; // mostly off screen: a plain page
+	if (mode === 'spread') html = `<div class="pg pg-${sections[i].id}">${spread[i][side === 'l' ? 0 : 1]()}</div>${curl(i, side)}`;
+	else if (side === 'r') html = `<div class="pg pg-${sections[i].id} one">${single[i]()}</div>${curl(i, 'r')}`;
+	else html = ' '; // mostly off screen: a plain page
 	cache.set(k, html);
 	return html;
 }

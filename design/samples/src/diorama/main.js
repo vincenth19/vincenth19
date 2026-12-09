@@ -146,7 +146,6 @@ function layout() {
 
 	const p = paint({ sw, sh, top, bottom, left: visL, right: visR, sill, single });
 	layers.sky.innerHTML = p.sky;
-	layers.cloud.innerHTML = `<div class="drift" style="--dw:${-p.driftWidth}px;animation-duration:${Math.round(p.driftWidth / 5)}s">${p.clouds}</div>`;
 	layers.far.innerHTML = p.far;
 	layers.mid.innerHTML = p.mid;
 	layers.near.innerHTML = p.near;
@@ -189,7 +188,7 @@ function placeGrabs(single, W) {
 // ---- the pointer: the painting slides behind, the journal turns a little toward it ----
 
 const pose = { x: 0, y: 0, tx: 0, ty: 0 };
-const DEPTH = { sky: [16, 8], cloud: [14, 7], far: [11, 5.5], mid: [6, 3], near: [1.2, 0.6] };
+const DEPTH = { sky: [16, 8], far: [11, 5.5], mid: [6, 3], near: [1.2, 0.6] };
 let poseRaf = 0;
 
 function applyPose(force) {
@@ -297,7 +296,7 @@ function start() {
 		start.t = setTimeout(layout, 80);
 	});
 	ro.observe(scene);
-	if (!reduce.matches) book.open(650, 1600);
+	if (!reduce.matches) book.open(250, 1200); // short: the cover must not hold the first screen
 	requestAnimationFrame(() => document.body.classList.remove('intro'));
 	addEventListener('pointerdown', () => book.skipIntro(), { once: true, capture: true });
 }

@@ -10,7 +10,7 @@
 :root {
 	--bar: #060403;
 	--cream: #efe3c8;
-	--dim: rgb(239 227 200 / 0.5);
+	--dim: rgb(239 227 200 / 0.58);
 	--gold: #e2ae52;
 	--paper: #ecdcbb;
 	--g0: #c4ab82;
@@ -51,7 +51,7 @@ body {
 .pin { display: flex; flex-direction: column; align-items: center; gap: 7px; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; min-width: 52px; }
 .pin .disc { width: 42px; height: 42px; border-radius: 50%; background: #000; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px rgb(239 227 200 / 0.26); transition: box-shadow 0.5s, background-color 0.5s; }
 .pin svg.g { width: 22px; height: 22px; fill: none; stroke: var(--cream); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; transition: opacity 0.5s, stroke 0.5s; }
-.pin .lbl { font-size: 10.5px; letter-spacing: 0.17em; text-transform: uppercase; color: rgb(239 227 200 / 0.4); padding-left: 0.17em; transition: color 0.5s; }
+.pin .lbl { font-size: 10.5px; letter-spacing: 0.17em; text-transform: uppercase; color: rgb(239 227 200 / 0.56); padding-left: 0.17em; transition: color 0.5s; }
 .pin:hover .disc { box-shadow: inset 0 0 0 1.5px rgb(239 227 200 / 0.55); }
 .pin:hover svg.g { opacity: 1; }
 .pin[aria-current="true"] .disc { background: #1d130a; box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 5px rgb(226 174 82 / 0.07); }
@@ -67,8 +67,6 @@ body {
 .scene { grid-area: scene; position: relative; overflow: hidden; background: #2b0e0a; perspective: var(--persp, 2200px); perspective-origin: var(--po, 50% 40%); }
 .layer { position: absolute; left: -28px; top: -28px; will-change: transform; pointer-events: none; }
 .layer svg { display: block; }
-.drift { width: max-content; animation: drift 300s linear infinite; will-change: transform; }
-@keyframes drift { to { transform: translate3d(var(--dw), 0, 0); } }
 .shadow { position: absolute; pointer-events: none; will-change: transform; background: radial-gradient(50% 50% at 52% 40%, rgb(12 3 1 / 0.62), rgb(12 3 1 / 0.3) 55%, rgb(12 3 1 / 0) 100%); }
 .veil { position: absolute; inset: 0; background: var(--bar); pointer-events: none; opacity: 0; transition: opacity 0.9s ease; }
 .intro .veil { opacity: 1; transition: none; }
@@ -76,7 +74,7 @@ body {
 /* the journal */
 .book { position: absolute; left: var(--bx); top: var(--by); width: calc(var(--W) * 2); height: var(--H); transform-style: preserve-3d; transform-origin: var(--ox) var(--H); }
 .scene, .paper, .pg { touch-action: pan-y; }
-.board { position: absolute; top: -9px; height: calc(var(--H) + 18px); background: var(--board); transform: translateZ(-8px); }
+.board { position: absolute; top: -9px; height: calc(var(--H) + 20px); background: var(--board); transform: translateZ(-9px); }
 .board.bl { left: -11px; width: calc(var(--W) + 11px); border-radius: 7px 2px 2px 7px; box-shadow: inset 2px 0 0 #8a2e1f, inset 0 2px 0 rgb(255 200 150 / 0.08); }
 .board.br { left: var(--W); width: calc(var(--W) + 11px); border-radius: 2px 7px 7px 2px; box-shadow: inset -2px 0 0 #3e0f0b, inset 0 2px 0 rgb(255 200 150 / 0.06); }
 .sheets i { position: absolute; top: 0; width: var(--W); height: var(--H); border-radius: 3px; }
@@ -85,12 +83,13 @@ body {
 .sheets i:nth-child(1) { background: #dbc7a1; }
 .sheets i:nth-child(2) { background: #cfb98f; }
 .sheets i:nth-child(3) { background: #c2aa7d; }
-.sheets.l i:nth-child(1) { transform: translate3d(-1.6px, 1.4px, -1.8px); }
-.sheets.l i:nth-child(2) { transform: translate3d(-3.2px, 2.8px, -3.6px); }
-.sheets.l i:nth-child(3) { transform: translate3d(-4.8px, 4.2px, -5.4px); }
-.sheets.r i:nth-child(1) { transform: translate3d(1.6px, 1.4px, -1.8px); }
-.sheets.r i:nth-child(2) { transform: translate3d(3.2px, 2.8px, -3.6px); }
-.sheets.r i:nth-child(3) { transform: translate3d(4.8px, 4.2px, -5.4px); }
+/* the block of pages under each open page: enough edge to read as a real, thick journal */
+.sheets.l i:nth-child(1) { transform: translate3d(-2px, 2.2px, -2.2px); }
+.sheets.l i:nth-child(2) { transform: translate3d(-4px, 4.4px, -4.4px); }
+.sheets.l i:nth-child(3) { transform: translate3d(-6px, 6.6px, -6.6px); }
+.sheets.r i:nth-child(1) { transform: translate3d(2px, 2.2px, -2.2px); }
+.sheets.r i:nth-child(2) { transform: translate3d(4px, 4.4px, -4.4px); }
+.sheets.r i:nth-child(3) { transform: translate3d(6px, 6.6px, -6.6px); }
 .sheets { transition: opacity 0.5s ease; }
 /* only the pages take the pointer: Chrome's 3D hit test can otherwise pick a sheet beneath */
 .board, .sheets, .sheets i, .spine { pointer-events: none; }
@@ -117,7 +116,7 @@ body {
 .seg.end > .face, .leaf.cover .face { right: 0; }
 .shade { position: absolute; inset: 0; background: #3e150a; opacity: 0; will-change: opacity; }
 .shade.lit { background: #fff3d6; }
-.leaf.cover .seg { top: -9px; width: calc(var(--W) + 11px); height: calc(var(--H) + 18px); }
+.leaf.cover .seg { top: -9px; width: calc(var(--W) + 11px); height: calc(var(--H) + 20px); }
 .coverface { background: var(--board); border-radius: 2px 7px 7px 2px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); display: grid; place-items: center; }
 .coverface::before { content: ""; position: absolute; inset: 16px 18px 16px 22px; border: 1px solid rgb(226 174 82 / 0.32); border-radius: 2px; }
 .emblem svg { width: 64px; height: 64px; fill: none; stroke: var(--gold); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.8; }
@@ -148,7 +147,7 @@ body.dragging, body.dragging .grab { cursor: grabbing; }
 .pg h2, .pg h3, .pg p, .pg ol, .pg ul { margin: 0; }
 .head { display: flex; align-items: center; gap: 12px; }
 .mark { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; }
-.mark svg.g, .folio svg.g { fill: none; stroke: var(--paper); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.mark svg.g { fill: none; stroke: var(--paper); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .mark svg.g { width: 18px; height: 18px; }
 .head h2 { font-size: 26px; line-height: 1.1; font-weight: 400; font-style: italic; letter-spacing: -0.005em; }
 .note { margin-top: 12px !important; color: var(--ink2); max-width: 30ch; text-wrap: pretty; }
@@ -207,12 +206,10 @@ a:focus-visible { outline: 1.5px solid var(--link); outline-offset: 2px; border-
 .ruled i { display: block; height: 1px; background: rgb(42 26 17 / 0.13); margin-top: 27px; }
 .ruled i:nth-child(n+4) { opacity: 0.6; }
 
-.folio { position: absolute; bottom: calc(var(--pb) * 0.4); left: 50%; width: 16px; height: 16px; margin-left: -8px; opacity: 0.34; }
-.folio svg.g { display: block; width: 16px; height: 16px; stroke: var(--ink); stroke-width: 1.7; }
 
 
 /* one page at a time (a phone, or any narrow or upright screen). If a small phone
-   cannot hold a section, the words scroll inside the page, above the folio, fading out. */
+   cannot hold a section, the words scroll inside the page, above the corner, fading out. */
 .pg.one { bottom: calc(var(--pb) - 10px); padding-bottom: 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; font-size: 14.5px; -webkit-mask: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); mask: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
 .pg.one::-webkit-scrollbar { display: none; }
 .pg.one .head h2 { font-size: 24px; }
@@ -247,7 +244,10 @@ a:focus-visible { outline: 1.5px solid var(--link); outline-offset: 2px; border-
 	.pin { gap: 5px; }
 	.pin .disc { width: 38px; height: 38px; }
 	.pg.one .head h2 { font-size: 22px; }
-	.pg.one .jobs { margin-top: 18px !important; gap: 12px; }
+	.pg.one .jobs { margin-top: 16px !important; gap: 8px; }
+	.pg.one .jobs li { line-height: 1.32; }
+	.pg-writing.one .plate .ink-art { max-width: 130px; }
+	.pg.one .ruled i:nth-child(n+4) { display: none; }
 	.pg.one .entry { margin-top: 18px; }
 	.pg.one .head + .entry { margin-top: 16px; }
 	.pg.one .socials a { padding: 6px 0; }
@@ -265,7 +265,6 @@ a:focus-visible { outline: 1.5px solid var(--link); outline-offset: 2px; border-
 	.sample { bottom: calc(6px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {
-	.drift { animation: none; }
 	.veil, .sheets, .pin .disc, .pin svg.g, .pin .lbl { transition: none !important; }
 	.book.swap .paper.static .content { animation-duration: 0.12s; }
 }
@@ -280,7 +279,6 @@ a:focus-visible { outline: 1.5px solid var(--link); outline-offset: 2px; border-
 <main class="scene" id="scene" aria-labelledby="journal-label">
 	<span class="sr-only" id="journal-label">Journal</span>
 	<div class="layer" data-depth="sky"></div>
-	<div class="layer" data-depth="cloud"></div>
 	<div class="layer" data-depth="far"></div>
 	<div class="layer" data-depth="mid"></div>
 	<div class="layer" data-depth="near"></div>
