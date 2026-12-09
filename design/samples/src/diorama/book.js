@@ -116,7 +116,7 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 		let a;
 		if (d < LZ) {
 			bg = 'd';
-			a = ((LZ - d) / LZ) * 0.5;
+			a = ((LZ - d) / LZ) * 0.56;
 		} else {
 			bg = 'l';
 			a = ((d - LZ) / (1 - LZ)) * 0.15;
@@ -313,6 +313,7 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 	// ---- the corner: peek on hover, drag to turn, click to turn ----
 
 	function peek(dir, on) {
+		root.classList.toggle(dir > 0 ? 'peek-r' : 'peek-l', on);
 		if (reduce.matches) return;
 		if (on) {
 			if (T) return;

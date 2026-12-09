@@ -246,6 +246,7 @@ function pond() {
 	const sP = new Float32Array(16);
 	const sH = new Float32Array(16);
 	const sR = new Float32Array(36);
+	const sV = new Float32Array([1, 1, 1, 1]);
 
 	let W = 0;
 	let H = 0;
@@ -270,7 +271,7 @@ function pond() {
 				anchors: [[0.28, 0.395], [0.72, 0.495], [0.3, 0.65], [0.7, 0.79]],
 				yaw: [0.07, -0.1, -0.05, 0.09],
 				id: [24, clamp(h * 0.09, 40, 84)],
-				moon: [0.84, 0.25],
+				moon: [0.84, 0.27],
 			};
 		}
 		return {
@@ -476,6 +477,9 @@ function pond() {
 	/* ---------- picking ---------- */
 
 	const ray = new Float32Array(3);
+	const pO = new Float32Array(3);
+	const pD = new Float32Array(3);
+	const pB = new Float32Array(3);
 	function pick(sx, sy) {
 		rayDir(sx, sy, ray);
 		let best = Infinity;
@@ -485,20 +489,29 @@ function pond() {
 			const ox = cam.eye[0] - s.pos[0];
 			const oy = cam.eye[1] - s.pos[1];
 			const oz = cam.eye[2] - s.pos[2];
-			const o = [R[0] * ox + R[1] * oy + R[2] * oz, R[3] * ox + R[4] * oy + R[5] * oz, R[6] * ox + R[7] * oy + R[8] * oz];
-			const d = [
-				R[0] * ray[0] + R[1] * ray[1] + R[2] * ray[2],
-				R[3] * ray[0] + R[4] * ray[1] + R[5] * ray[2],
-				R[6] * ray[0] + R[7] * ray[1] + R[8] * ray[2],
-			];
-			const b = [s.w / 2 + s.w * 0.06, s.hy * 1.6, s.d / 2 + s.w * 0.06];
+			const o = pO;
+			const d = pD;
+			const b = pB;
+			o[0] = R[0] * ox + R[1] * oy + R[2] * oz;
+			o[1] = R[3] * ox + R[4] * oy + R[5] * oz;
+			o[2] = R[6] * ox + R[7] * oy + R[8] * oz;
+			d[0] = R[0] * ray[0] + R[1] * ray[1] + R[2] * ray[2];
+			d[1] = R[3] * ray[0] + R[4] * ray[1] + R[5] * ray[2];
+			d[2] = R[6] * ray[0] + R[7] * ray[1] + R[8] * ray[2];
+			b[0] = s.w / 2 + s.w * 0.06;
+			b[1] = s.hy * 1.6;
+			b[2] = s.d / 2 + s.w * 0.06;
 			let tn = -Infinity;
 			let tf = Infinity;
 			for (let a = 0; a < 3; a++) {
 				const inv = 1 / (d[a] || 1e-9);
 				let t1 = (-b[a] - o[a]) * inv;
 				let t2 = (b[a] - o[a]) * inv;
-				if (t1 > t2) [t1, t2] = [t2, t1];
+				if (t1 > t2) {
+					const sw = t1;
+					t1 = t2;
+					t2 = sw;
+				}
 				tn = Math.max(tn, t1);
 				tf = Math.min(tf, t2);
 			}
@@ -526,7 +539,7 @@ function pond() {
 		buttons[i].setAttribute('aria-expanded', 'true');
 		s.card.classList.add('on');
 		s.card.scrollTop = 0;
-		drop(s.fx, s.fz, s.w * 0.12, 0.32);
+		drop(s.fx, s.fz, sim.cell * 2.2, 0.7);
 		impulse(s.fx, s.fz, 0.35);
 		if (still) {
 			s.p = 1;
@@ -578,9 +591,9 @@ function pond() {
 		const gap = sim.cell * 1.8;
 		if (dist < gap) return;
 		const speed = dist / Math.max(0.008, (ts - ptr.wt) / 1000);
-		const a = -0.1 * Math.min(1, 0.25 + speed / 4);
+		const a = -0.2 * Math.min(1, 0.3 + speed / 4);
 		const n = Math.min(4, Math.floor(dist / gap));
-		for (let j = 1; j <= n; j++) drop(ptr.wx + (dx * j) / n, ptr.wz + (dz * j) / n, sim.cell * 2.2, a);
+		for (let j = 1; j <= n; j++) drop(ptr.wx + (dx * j) / n, ptr.wz + (dz * j) / n, sim.cell * 1.7, a);
 		if (clock - ptr.last > 0.12) {
 			impulse(x, z, a * 0.6);
 			ptr.last = clock;
@@ -630,7 +643,7 @@ function pond() {
 		if (openI >= 0) close();
 		if (!still) {
 			ground(e.clientX, e.clientY, tmp);
-			drop(tmp[0], tmp[2], sim.cell * 2.6, 0.8);
+			drop(tmp[0], tmp[2], sim.cell * 1.8, 0.9);
 			impulse(tmp[0], tmp[2], 0.4);
 		}
 	});
@@ -723,7 +736,7 @@ function pond() {
 				const was = s.settle;
 				s.settle = ti >= 1 ? 0 : 1 - easeInOut(clamp(ti, 0, 1));
 				if (was > 0.35 && s.settle <= 0.35) {
-					drop(s.fx, s.fz, s.w * 0.28, 0.6);
+					drop(s.fx, s.fz, sim.cell * 2.2, 0.7);
 					impulse(s.fx, s.fz, 0.35);
 				}
 				const hv = (ptr.hover === s.i || s.focus) && s.target === 0 ? 1 : 0;
@@ -737,7 +750,7 @@ function pond() {
 				}
 				if (s.target === 0 && !s.landed && s.p < 0.06) {
 					s.landed = true;
-					drop(s.fx, s.fz, s.w * 0.18, 0.55);
+					drop(s.fx, s.fz, sim.cell * 2.4, 0.8);
 					impulse(s.fx, s.fz, 0.45);
 				}
 			}
@@ -751,6 +764,9 @@ function pond() {
 			nextIdle = t + 5 + Math.random() * 5;
 			if (t - lastInput > 2.5) idleDrop();
 		}
+
+		// the HTML first: it also decides which resting stones a lifted one covers
+		dom(still ? 1 : dt);
 
 		// obstacles for the waves: the stones resting in the water
 		for (const s of stones) {
@@ -772,6 +788,8 @@ function pond() {
 			sH[o + 2] = s.d / 2;
 			sH[o + 3] = s.p;
 			sR.set(s.R, s.i * 9);
+			// a resting stone that a lifted one covers goes dark, so no unlabelled edge peeks out
+			sV[s.i] = 1 - 0.8 * s.cov;
 		}
 
 		if (sim.on) {
@@ -796,10 +814,10 @@ function pond() {
 		gl.uniform4fv(u.uSP, sP);
 		gl.uniform4fv(u.uSH, sH);
 		gl.uniformMatrix3fv(u.uSR, false, sR);
+		gl.uniform1fv(u.uSV, sV);
 		gl.uniform1f(u.uDim, smooth(0, 1, dim));
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-		dom(still ? 1 : dt);
 		if (!still && !document.hidden) raf = requestAnimationFrame(frame);
 	}
 
@@ -856,7 +874,8 @@ function pond() {
 		// the label rides on the stone: turned and foreshortened with it, never slanted
 		for (const s of stones) {
 			let op = 1 - smooth(0, 0.22, s.p);
-			if (op > 0.001) {
+			if (op <= 0.001) s.cov = 0;
+			else {
 				toScreen(s, 0, s.hy, 0, 0);
 				toScreen(s, s.lwW / 2, s.hy, 0, 2);
 				toScreen(s, 0, s.hy, s.lhW / 2, 4);
@@ -955,4 +974,6 @@ function pond() {
 		e.preventDefault();
 		cancelAnimationFrame(raf);
 	});
+	// every GL object is gone with the context: start over
+	canvas.addEventListener('webglcontextrestored', () => location.reload());
 }

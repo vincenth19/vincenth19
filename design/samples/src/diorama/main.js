@@ -159,26 +159,28 @@ function layout() {
 	shadow.style.height = `${Math.max(22, sh - bottom + 6)}px`;
 
 	// the grab zones sit flat over the journal's outer edges (where the page would be taken by hand)
-	placeGrabs(single, W, H, bx, by, visR);
+	placeGrabs(single, W);
 	applyPose(true);
 }
 
-function placeGrabs(single, W, H, bx, by, visR) {
+function placeGrabs(single, W) {
 	const pose0 = bookEl.style.transform;
 	bookEl.style.transform = `rotateX(${G.tilt}deg)`;
 	const r = bookEl.querySelector('.paper.r.static').getBoundingClientRect();
 	const l = bookEl.querySelector('.paper.l.static').getBoundingClientRect();
 	const sc = scene.getBoundingClientRect();
 	bookEl.style.transform = pose0;
-	const zone = single ? 46 : 58;
+	const pad = Math.max(26, Math.min(48, W * 0.1));
+	const zone = single ? 44 : Math.round(pad + 8);
 	const out = 14;
 	const set = (el, x, y, w, h) => Object.assign(el.style, { left: `${Math.round(x)}px`, top: `${Math.round(y)}px`, width: `${Math.round(w)}px`, height: `${Math.round(h)}px` });
 	if (single) {
 		// a phone: the lower outer corner only, clear of the words
-		const h = Math.min(150, r.height * 0.26);
+		const h = Math.min(110, r.height * 0.2);
 		set(grabs.r, r.right - sc.left - zone + 6, r.bottom - sc.top - h, zone + out - 6, h + 6);
-		set(grabs.l, -999, 0, 0, 0);
+		grabs.l.hidden = true; // off screen on a phone: swipe right, or the pins, go back
 	} else {
+		grabs.l.hidden = false;
 		set(grabs.r, r.right - sc.left - zone, r.top - sc.top, zone + out, r.height);
 		set(grabs.l, l.left - sc.left - out, l.top - sc.top, zone + out, l.height);
 	}
@@ -209,7 +211,7 @@ function poseFrame(now) {
 	const k = 1 - Math.exp(-dt / 420);
 	pose.x += (pose.tx - pose.x) * k;
 	pose.y += (pose.ty - pose.y) * k;
-	const done = Math.abs(pose.tx - pose.x) < 0.0015 && Math.abs(pose.ty - pose.y) < 0.0015;
+	const done = Math.abs(pose.tx - pose.x) < 0.005 && Math.abs(pose.ty - pose.y) < 0.005;
 	if (done) {
 		pose.x = pose.tx;
 		pose.y = pose.ty;

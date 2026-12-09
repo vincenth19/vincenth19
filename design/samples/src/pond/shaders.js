@@ -86,6 +86,7 @@ uniform vec4 uSP[4];    // centre xyz, corner radius
 uniform vec4 uSH[4];    // half extents xyz, lift 0..1
 uniform mat3 uSR[4];    // local -> world
 uniform float uDim;
+uniform float uSV[4];   // how visible each resting stone is (0 when a lifted one covers it)
 uniform vec3 uPal[10];
 
 float bayer4(vec2 p) {
@@ -181,13 +182,14 @@ float moonPath(vec3 r) {
 // small, quicker waves rolling toward the viewer: they break the path into bars
 vec2 chop(vec2 p) {
 	float t = uTime;
-	vec2 g = vec2(0.04, 1.0) * cos(dot(vec2(0.04, 1.0), p) * 21.0 - t * 1.2);
-	g += vec2(-0.09, 0.996) * cos(dot(vec2(-0.09, 0.996), p) * 29.0 - t * 1.45 + 2.0) * 0.7;
-	g += vec2(0.14, 0.99) * cos(dot(vec2(0.14, 0.99), p) * 14.0 - t * 0.95 + 4.0) * 0.5;
-	return g * 0.03;
+	vec2 g = vec2(0.04, 1.0) * cos(dot(vec2(0.04, 1.0), p) * 21.0 - t * 0.7);
+	g += vec2(-0.09, 0.996) * cos(dot(vec2(-0.09, 0.996), p) * 29.0 - t * 0.85 + 2.0) * 0.7;
+	g += vec2(0.14, 0.99) * cos(dot(vec2(0.14, 0.99), p) * 14.0 - t * 0.55 + 4.0) * 0.5;
+	return g * 0.026;
 }
 
 float gEdge = 0.0; // set by shadeStone: 1 on a lit rim, drawn without dither
+float gFlat = 0.0; // set by shadeStone: 1 on the face of a lifted stone, one flat tone under the text
 
 float shadeStone(int i, vec3 lp, vec3 rd) {
 	vec3 b = uSH[i].xyz;
@@ -206,15 +208,18 @@ float shadeStone(int i, vec3 lp, vec3 rd) {
 	float tx = vnoise(lp.xz * 11.0) * 0.6 + vnoise(lp.xz * 29.0 + 7.0) * 0.4;
 	float L = 0.07 + 0.08 * amb + 0.15 * dif;
 	// polished slate: a soft sheen toward the far edge, faint mottling
-	L += face * ((tx - 0.5) * 0.045 - lp.z / b.z * 0.035);
-	L += bevel * (0.07 + 0.42 * pow(m, 4.0) + 0.2 * dif);
+	L += face * ((tx - 0.5) * 0.016 - lp.z / b.z * 0.035);
+	// the rim catches the moon; once lifted it shines evenly along the top edge
+	float rimUp = 0.38 * smoothstep(0.15, 0.75, -nl.z) + 0.06 * smoothstep(0.3, 0.9, abs(nl.x));
+	float rimLit = mix(0.42 * pow(m, 4.0) + 0.2 * dif, rimUp, lift);
+	L += bevel * (0.07 + rimLit);
 	L += face * pow(m, 80.0) * 0.1;
 	L -= wall * 0.06;
-	// once lifted, the face settles to one even slate tone for the text on it,
-	// lighter at the top edge and lit from below by the water
+	// once lifted, the face settles to one even slate tone for the text on it
 	float lifted = lift * face;
-	L = mix(L, 0.236 - lp.z / b.z * 0.012 + (tx - 0.5) * 0.02, lifted);
+	L = mix(L, 0.2235, lifted);
 	gEdge = step(0.35, bevel) * step(0.16, L);
+	gFlat = step(0.6, lifted);
 	return max(L, 0.0);
 }
 
@@ -248,7 +253,7 @@ float shadeWater(vec3 P, vec3 rd, float dist) {
 	// how much sky the water gives back: more as the reflection grazes
 	float graze = clamp(1.0 - r.y, 0.0, 1.0);
 	float env = 1.0;
-	vec2 gc = g + chop(P.xz);
+	vec2 gc = rip + swell(P.xz) * 0.35 + chop(P.xz);
 	vec3 rc = reflect(rd, normalize(vec3(-gc.x, 1.0, -gc.y)));
 	float path = moonPath(rc);
 	float glow = smoothstep(0.5, 0.9, path) * 0.42 + path * 0.05;
@@ -256,12 +261,13 @@ float shadeWater(vec3 P, vec3 rd, float dist) {
 	vec3 lp;
 	traceStones(P, r, 60.0, 24, si, lp);
 	if (si >= 0) {
-		env = shadeStone(si, lp, r) * 2.4;
+		env = shadeStone(si, lp, r) * 2.4 * mix(uSV[si], 1.0, uSH[si].w);
 		glow = 0.0;
 	}
-	float L = 0.55 * max(graze - 0.12, 0.0) * env + glow;
+	float sky = 0.115 * smoothstep(0.13, 0.3, graze) + 0.45 * max(graze - 0.3, 0.0);
+	float L = sky * env + glow;
 	// ripple faces turned to the moon catch a little of it, the others go dark
-	L += 0.3 * -dot(rip, normalize(uMoon.xz)) * (0.4 + graze);
+	L += 0.3 * -dot(rip, normalize(uMoon.xz)) * (0.65 + graze);
 	L *= 1.0 - 0.4 * smoothstep(uFog.x, uFog.y, dist);
 
 	// the stones sit in the water: a soft dark collar and a thin lit waterline
@@ -287,15 +293,16 @@ void main() {
 	float dim = 1.0 - 0.62 * uDim;
 	float L;
 	if (si >= 0) {
-		L = min(shadeStone(si, lp, rd), 1.0) * mix(dim, 1.0, uSH[si].w);
+		L = min(shadeStone(si, lp, rd), 1.0) * mix(dim * uSV[si], 1.0, uSH[si].w);
 	} else if (tw < 1e4) {
 		L = min(shadeWater(uEye + rd * tw, rd, tw), 1.0) * dim;
 	} else {
 		L = 0.0;
 	}
 	vec2 q = css / uView - 0.5;
-	L = min(L, 1.0) * (1.0 - 0.55 * dot(q, q));
-	float th = si >= 0 && gEdge > 0.5 ? 0.5 : bayer4(gl_FragCoord.xy);
+	bool flat_ = si >= 0 && gFlat > 0.5;
+	L = min(L, 1.0) * (flat_ ? 1.0 : 1.0 - 0.55 * dot(q, q));
+	float th = si >= 0 && (gEdge > 0.5 || flat_) ? 0.5 : bayer4(gl_FragCoord.xy);
 	int idx = int(clamp(floor(L * 9.0 + th), 0.0, 9.0));
 	fragColor = vec4(uPal[idx], 1.0);
 }`;

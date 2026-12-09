@@ -30,6 +30,8 @@ const $ = (s) => document.querySelector(s);
 const body = document.body;
 const root = document.documentElement;
 const world = $('.world');
+// focus can scroll even a clipped box to show a link; the camera does that here
+world.addEventListener('scroll', () => world.scrollTop = world.scrollLeft = 0);
 const canvas = $('#stone');
 const faces = [...document.querySelectorAll('.face')];
 const inners = faces.map((f) => f.querySelector('.inner'));

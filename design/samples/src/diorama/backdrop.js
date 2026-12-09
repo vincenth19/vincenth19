@@ -72,29 +72,37 @@ export function paint(g) {
 	for (let i = 0; i < radii.length; i++) sky += `<circle cx="${r1(sx)}" cy="${r1(sy)}" r="${r1(sr * radii[i])}" fill="${C.rings[i]}"/>`;
 	sky += `<circle cx="${r1(sx)}" cy="${r1(sy)}" r="${r1(sr)}" fill="${C.sun}"/>`;
 
-	// clouds: a few long flat bars, drawn twice side by side so the drift can loop
+	// clouds: three long low clouds, backlit (a thin bright rim on top), drawn twice
+	// side by side so the slow drift can loop
 	let cl = '';
 	{
-		const r = (n) => {
-			const x = Math.sin(n * 127.1) * 43758.5453;
-			return x - Math.floor(x);
-		};
 		const bars = [
-			[0.08, 0.34, 300, 14],
-			[0.46, 0.62, 420, 11],
-			[0.7, 0.24, 220, 9],
-			[0.92, 0.78, 260, 12],
+			[0.27, 0.42, 260, 13],
+			[0.5, 0.66, 360, 11],
+			[0.8, 0.3, 200, 10],
 		];
+		const shape = (x, y, w, h) => {
+			// a flat base with two soft humps
+			const r = h / 2;
+			let d = `M${r1(x + r)} ${r1(y + h)}a${r1(r)} ${r1(r)} 0 0 1 0 ${r1(-h)}`;
+			d += `H${r1(x + w * 0.2)}a${r1(h * 0.95)} ${r1(h * 0.95)} 0 0 1 ${r1(w * 0.2)} ${r1(-h * 0.1)}`;
+			d += `a${r1(h * 0.7)} ${r1(h * 0.7)} 0 0 1 ${r1(w * 0.14)} ${r1(h * 0.1)}`;
+			d += `H${r1(x + w - r)}a${r1(r)} ${r1(r)} 0 0 1 0 ${r1(h)}z`;
+			return d;
+		};
+		let rim = '';
+		let body = '';
 		for (const [fx, fy, w, h] of bars) {
-			const ww = w * u * (0.85 + r(fx) * 0.3);
-			const hh = Math.max(5, h * u);
-			const y = Y(Math.max(14, top * fy));
+			const ww = w * u;
+			const hh = Math.max(6, h * u);
+			const y = Y(Math.max(16, top * fy));
 			for (const k of [0, 1]) {
 				const x = m + fx * sw + k * sw;
-				cl += `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(ww)}" height="${r1(hh)}" rx="${r1(hh / 2)}" fill="#4a1a0f"/>`;
-				cl += `<rect x="${r1(x + ww * 0.18)}" y="${r1(y - hh * 0.55)}" width="${r1(ww * 0.42)}" height="${r1(hh)}" rx="${r1(hh / 2)}" fill="#4a1a0f"/>`;
+				rim += shape(x, y - 1.6, ww, hh);
+				body += shape(x, y, ww, hh);
 			}
 		}
+		cl = `<path fill="#8a3c17" d="${rim}"/><path fill="#3a130b" d="${body}"/>`;
 	}
 
 	// far: the great stepped tower on the right, a low line of roofs and two domes

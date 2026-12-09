@@ -1,6 +1,6 @@
 // The journal's pages as HTML. Each section is one spread: on a wide screen a left
 // page (its heading, a note and an ink plate) and a right page (the entries); on a
-// narrow screen one page holds everything and the left page keeps only the plate.
+// narrow screen one page holds everything and the left page, mostly off screen, is plain.
 
 import { projects, writing, resume, email, socials, bare, sections } from './content.js';
 import { glyph } from './glyphs.js';
@@ -85,6 +85,3 @@ export function page(i, side, mode) {
 	cache.set(k, html);
 	return html;
 }
-
-/** Whether the left page carries words in this mode (else it is decoration, hidden from screen readers). */
-export const leftHasWords = (mode) => mode === 'spread';
