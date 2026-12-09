@@ -1,4 +1,5 @@
 import { makeAtlas } from './atlas.js';
+import { D } from './cam.js';
 import { GLYPH, PRESENT, SCENE, VERT } from './shaders.js';
 
 const hex = (h) => [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16) / 255);
@@ -89,7 +90,11 @@ export function createRenderer(canvas, colors) {
 	const cam = new Float32Array(9);
 	const obj = new Float32Array(9);
 	const camPos = new Float32Array(3);
-	const light = new Float32Array([-1.9, 2.9, 1.7]);
+	// the sheet's curl: the radians it turns through, fixed
+	const curlSpan = 3.3;
+	const curlRot = -(Math.PI / 2 - (-Math.PI / 2 + curlSpan / 2));
+	const curlS = Math.sin(curlSpan / 2);
+	const curlC = Math.cos(curlSpan / 2);
 
 	function free() {
 		for (const t of [sceneT, glyphT]) {
@@ -138,47 +143,31 @@ export function createRenderer(canvas, colors) {
 	}
 
 	/**
-	 * view: cx, cy (css px from the canvas's top left), size (css px the object
-	 * should span), dpr, yaw, elev, w0..w3, dom, focus, lift, accent.
+	 * view: cx, cy (css px from the canvas's top left: where the world origin
+	 * lands), pxu (css px per world unit at the origin), dpr, yaw, elev,
+	 * w0..w3, dom, focus, lift, slideX, slideZ, py, ph, ry, rh, wy, ringY,
+	 * depth, bound.
 	 */
 	function render(v) {
 		if (!sceneT) return;
 		gl.bindVertexArray(vao);
 
-		// camera on a circle around the object, looking slightly down at it
-		const D = 6.4;
-		const tx = 0;
-		const ty = -0.32;
-		const tz = 0;
+		// camera on a circle around the origin, looking slightly down at it
 		const se = Math.sin(v.elev);
 		const ce = Math.cos(v.elev);
-		camPos[0] = tx;
-		camPos[1] = ty + D * se;
-		camPos[2] = tz + D * ce;
-		// forward
-		const fx = 0;
-		const fy = -se;
-		const fz = -ce;
-		// right = forward x up(0,1,0)
-		const rx = 1;
-		const ry = 0;
-		const rz = 0;
-		// up = right x forward
-		const ux = ry * fz - rz * fy;
-		const uy = rz * fx - rx * fz;
-		const uz = rx * fy - ry * fx;
-		cam[0] = rx; cam[1] = ry; cam[2] = rz;
-		cam[3] = ux; cam[4] = uy; cam[5] = uz;
-		cam[6] = fx; cam[7] = fy; cam[8] = fz;
+		camPos[0] = 0;
+		camPos[1] = D * se;
+		camPos[2] = D * ce;
+		// columns: right (1,0,0), up (0,ce,-se), forward (0,-se,-ce)
+		cam[0] = 1; cam[1] = 0; cam[2] = 0;
+		cam[3] = 0; cam[4] = ce; cam[5] = -se;
+		cam[6] = 0; cam[7] = -se; cam[8] = -ce;
 
 		const c = Math.cos(-v.yaw);
 		const s = Math.sin(-v.yaw);
 		obj[0] = c; obj[1] = 0; obj[2] = -s;
 		obj[3] = 0; obj[4] = 1; obj[5] = 0;
 		obj[6] = s; obj[7] = 0; obj[8] = c;
-
-		const sizePx = v.size * v.dpr;
-		const focal = (sizePx * D) / 2.9;
 
 		// 1. the scene, one fragment per cell
 		gl.bindFramebuffer(gl.FRAMEBUFFER, sceneT.fbo);
@@ -187,7 +176,7 @@ export function createRenderer(canvas, colors) {
 		const u = scene.u;
 		gl.uniform2f(u.uCellPx, cw, ch);
 		gl.uniform2f(u.uCenter, v.cx * v.dpr, H - v.cy * v.dpr);
-		gl.uniform1f(u.uFocal, focal);
+		gl.uniform1f(u.uFocal, v.pxu * v.dpr * D);
 		gl.uniform3fv(u.uCamPos, camPos);
 		gl.uniformMatrix3fv(u.uCam, false, cam);
 		gl.uniformMatrix3fv(u.uObj, false, obj);
@@ -195,14 +184,17 @@ export function createRenderer(canvas, colors) {
 		gl.uniform1f(u.uDom, v.dom);
 		gl.uniform1f(u.uFocus, v.focus);
 		gl.uniform1f(u.uLift, v.lift);
-		gl.uniform3fv(u.uLight, light);
-		gl.uniform1f(u.uFloor, v.floor ?? 0.3);
-		{
-			const span = v.curl ?? 3.5; // radians the curl turns through
-			const mid = -Math.PI / 2 + span / 2;
-			gl.uniform1f(u.uCurlRot, -(Math.PI / 2 - mid));
-			gl.uniform2f(u.uCurlSC, Math.sin(span / 2), Math.cos(span / 2));
-		}
+		gl.uniform2f(u.uSlide, v.slideX, v.slideZ);
+		gl.uniform3fv(u.uPY, v.py);
+		gl.uniform1fv(u.uRY, v.ry);
+		gl.uniform1f(u.uWY, v.wy);
+		gl.uniform1f(u.uCY, v.ringY);
+		gl.uniform3fv(u.uPH, v.ph);
+		gl.uniform1fv(u.uRH, v.rh);
+		gl.uniform1f(u.uDepth, v.depth);
+		gl.uniform3fv(u.uBound, v.bound);
+		gl.uniform1f(u.uCurlRot, curlRot);
+		gl.uniform2f(u.uCurlSC, curlS, curlC);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 
 		// 2. one character per cell
@@ -214,7 +206,7 @@ export function createRenderer(canvas, colors) {
 		gl.uniform1i(g.uScene, 0);
 		gl.uniform1iv(g.uLut, lut);
 		gl.uniform1f(g.uFocusId, v.focus >= 0 ? v.focus + 2 : -1);
-		gl.uniform1f(g.uAccent, v.accent);
+		gl.uniform1f(g.uAccent, v.lift);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 
 		// 3. the characters, at full resolution

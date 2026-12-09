@@ -6,6 +6,10 @@
  * the screen: two colours, nothing in between. Rays for the four neighbours
  * find the solid's edges, which are drawn as one-pixel lines.
  *
+ * Each side carries a polished tablet: a dark, smooth field where the
+ * section's words sit (as HTML, laid onto it from main.js), framed by the
+ * rough, lit stone. The tablet's edge is an engraved line.
+ *
  * Everything is in the monolith's own frame (the floor plane does not change
  * when it turns), so the camera and lamp are rotated instead of the stone.
  */
@@ -25,6 +29,8 @@ uniform vec2 uRes;
 uniform vec3 uCam, uRight, uUp, uFwd;
 uniform vec4 uLens;      // tan(fov x / 2), tan(fov y / 2), lens shift (ndc)
 uniform vec4 uPl[9];     // the solid's planes: outward normal, offset
+uniform vec3 uDim;       // half width, height of the body, height of the point
+uniform vec3 uTab;       // the tablet: half width, bottom, top
 uniform vec3 uLight, uSpotDir;
 uniform vec2 uSpot;      // cos of the outer and inner cone
 uniform vec3 uFill;      // direction of a faint fill light
@@ -32,11 +38,6 @@ uniform vec4 uGlint;     // where the light catches the roof, and how much
 uniform vec3 uSpark;     // the same point on screen (px), and how much
 uniform float uSparkLen;
 uniform vec3 uInk, uBone;
-uniform sampler2D uGlyph;
-uniform vec2 uGlyphAt;   // symbol size, height of its centre
-
-const float W = 0.5;
-const float H = 2.4;
 
 vec3 ray(vec2 fc) {
 	vec2 n = fc / uRes * 2.0 - 1.0;
@@ -81,11 +82,22 @@ float blocked(vec3 p, vec3 lamp) {
 	return tin < tout ? 1.0 : 0.0;
 }
 
-// 0 void, 1 floor, 2 + plane for the solid
+// Is a point on side f inside its tablet?
+bool onTablet(vec3 p, int f) {
+	vec3 nb = uPl[f].xyz;
+	float u = p.x * nb.z - p.z * nb.x;
+	return abs(u) < uTab.x && p.y > uTab.y && p.y < uTab.z;
+}
+
+// 0 void, 1 floor, 2 + plane for the solid, 20 + side for a tablet
 int idAt(vec2 fc) {
 	vec3 rd = ray(fc);
 	int f;
-	if (solid(uCam, rd, f) > 0.0) return 2 + f;
+	float t = solid(uCam, rd, f);
+	if (t > 0.0) {
+		if (f < 4 && onTablet(uCam + rd * t, f)) return 20 + f;
+		return 2 + f;
+	}
 	return rd.y < 0.0 ? 1 : 0;
 }
 
@@ -104,14 +116,15 @@ float lamp(vec3 p, out vec3 L) {
 	float d2 = dot(lv, lv);
 	L = lv * inversesqrt(d2);
 	float spot = smoothstep(uSpot.x, uSpot.y, dot(-L, uSpotDir));
-	return spot * (19.0 / (1.0 + d2));
+	return spot * (14.0 / (1.0 + d2));
 }
-
-float glyphH(vec2 uv) { return texture(uGlyph, uv).r; }
 
 void main() {
 	vec2 fc = gl_FragCoord.xy;
 	float th = bayer8(fc) + 1.0 / 128.0;
+	float W = uDim.x;
+	float H = uDim.y;
+	float P = uDim.z;
 
 	vec3 rd = ray(fc);
 	int f;
@@ -121,53 +134,48 @@ void main() {
 
 	if (t > 0.0) {
 		vec3 p = uCam + rd * t;
-		vec3 nb = uPl[f].xyz;
-		vec3 n = nb;
-		float cut = 0.0;
-		if (f < 4) {
-			vec3 tg = vec3(nb.z, 0.0, -nb.x);
-			vec2 g = vec2(dot(p, tg), p.y - uGlyphAt.y) / uGlyphAt.x + 0.5;
-			if (g.x > 0.0 && g.x < 1.0 && g.y > 0.0 && g.y < 1.0) {
-				vec2 uv = (vec2(float(f & 1), float(f >> 1)) + vec2(g.x, 1.0 - g.y)) * 0.5;
-				const float e = 1.5 / 512.0;
-				cut = glyphH(uv);
-				float hx = glyphH(uv + vec2(e, 0.0)) - glyphH(uv - vec2(e, 0.0));
-				float hy = glyphH(uv - vec2(0.0, e)) - glyphH(uv + vec2(0.0, e));
-				n = normalize(nb + (tg * hx + vec3(0.0, 1.0, 0.0) * hy) * 2.2);
-			}
-		}
+		vec3 n = uPl[f].xyz;
 		vec3 L;
 		float light = lamp(p, L);
 		float ndl = max(dot(n, L), 0.0);
 		float sky = 0.015 + 0.03 * max(n.y, 0.0);
+		int c = 2 + f;
 		if (f < 4) {
-			// dark polished stone; the cuts are paler, as fresh-cut granite is
-			float albedo = mix(0.23, 1.25, smoothstep(0.08, 0.45, cut));
-			// the lit floor throws a little light back onto the lower stone
-			float bounce = 0.075 * exp(-2.2 * p.y);
-			// and it is darker where it meets the floor
-			float ao = mix(0.45, 1.0, smoothstep(0.0, 1.2, p.y));
-			// a faint fill from the right, so the shaded side is still a surface
-			float fill = 0.13 * max(dot(n, uFill), 0.0);
-			lum = (ndl * light + sky + bounce + fill) * albedo * ao;
+			if (onTablet(p, f)) {
+				// polished: it shows nothing of the lamp but its own edge
+				c = 20 + f;
+				lum = 0.0;
+			} else {
+				// rough stone; the lit floor throws a little light back up
+				float bounce = 0.06 * exp(-2.2 * p.y);
+				// and it is darker where it meets the floor
+				float ao = mix(0.5, 1.0, smoothstep(0.0, 0.5, p.y));
+				// a faint fill from the right, so the shaded side is still a surface
+				float fill = 0.1 * max(dot(n, uFill), 0.0);
+				lum = (ndl * light + sky + bounce + fill) * 0.2 * ao;
+			}
 		} else {
 			// the cap is gilded, as an obelisk's was: a broad sheen on top
 			vec3 h = normalize(L + normalize(uCam - p));
 			float sheen = pow(max(dot(n, h), 0.0), 7.0);
 			// brightest toward the point
-			float rise = mix(0.6, 1.25, (p.y - H) / 0.46);
+			float rise = mix(0.6, 1.25, (p.y - H) / P);
 			lum = (ndl * 0.8 + sheen * 1.5 * step(0.0, dot(n, L))) * light * rise + sky;
 		}
 		vec3 dg = p - uGlint.xyz;
 		lum += uGlint.w * 1.8 * exp(-dot(dg, dg) * 45.0);
 
-		int c = 2 + f;
 		int l = idAt(fc + vec2(-1.0, 0.0));
 		int r = idAt(fc + vec2(1.0, 0.0));
 		int u = idAt(fc + vec2(0.0, 1.0));
 		int d = idAt(fc + vec2(0.0, -1.0));
-		line = (l != c && (l < 2 || l > c)) || (r != c && (r < 2 || r > c))
-			|| (u != c && (u < 2 || u > c)) || (d != c && d > c);
+		if (c >= 20) {
+			// the tablet's engraved edge, on the tablet's side of it
+			line = l < 20 || r < 20 || u < 20 || d < 20;
+		} else {
+			line = (l != c && l < 20 && (l < 2 || l > c)) || (r != c && r < 20 && (r < 2 || r > c))
+				|| (u != c && u < 20 && (u < 2 || u > c)) || (d != c && d < 20 && d > c);
+		}
 	} else if (rd.y < 0.0) {
 		float tf = -uCam.y / rd.y;
 		vec3 p = uCam + rd * tf;
@@ -181,10 +189,10 @@ void main() {
 				+ blocked(p, uLight + up) + blocked(p, uLight - up));
 		}
 		vec2 out2 = max(abs(p.xz) - W, 0.0);
-		float ao = mix(0.25, 1.0, smoothstep(0.0, 0.55, length(out2)));
+		float ao = mix(0.25, 1.0, smoothstep(0.0, 0.45, length(out2)));
 		// a pool of light around the foot, leaning toward the lamp
-		float fade = 1.0 - smoothstep(0.4, 1.75, length(p.xz - normalize(uLight.xz) * 0.5));
-		lum = direct * lit * ao * fade * 0.42;
+		float fade = 1.0 - smoothstep(0.0, 0.42, length(p.xz - normalize(uLight.xz) * 0.12) - W);
+		lum = direct * lit * ao * fade * 0.3;
 	}
 
 	bool on = line || lum > th;

@@ -5,7 +5,7 @@
  * beads, drops), turns it into a height, a normal and a few flat tones, so the
  * goo reads wet and round. Cells just outside the liquid get its shadow.
  */
-export const MAXP = 56;
+export const MAXP = 64;
 
 const VS = `#version 300 es
 void main() {
@@ -65,7 +65,7 @@ void main() {
 		// a one-cell shadow, cast away from the light
 		if (d > uCell * 2.2) { o = vec4(0.0); return; }
 		float ds = field(p + ld * uCell * 1.15);
-		float a = ds < 0.0 && onSlab ? 0.32 : 0.0;
+		float a = ds < 0.0 && onSlab ? 0.24 : 0.0;
 		o = vec4(0.0, 0.0, 0.0, a);
 		return;
 	}
@@ -91,7 +91,7 @@ void main() {
 	vec3 col = uC1;
 	if (lean < -0.4 && t < 0.5) col = uC0;
 	else if (spec > 0.7 && t > 0.86) col = uC3;
-	else if (lean > 0.3 && lean < 0.9 && t > 0.14) col = uC2;
+	else if (lean > 0.45 && lean < 0.92 && t > 0.14) col = uC2;
 	o = vec4(col, 1.0);
 }`;
 

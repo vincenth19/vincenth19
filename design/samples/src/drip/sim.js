@@ -1,7 +1,8 @@
 /**
  * The pour, in slab-local CSS px (origin at the slab's top-left, y down).
- * Not a fluid solver: two pours come and go from above and land on the top
- * edge, where a film spreads to both ends and lets short drips over the front;
+ * Not a fluid solver: one pour at a time comes from above, runs for a while,
+ * stops, and the next waits out a quiet spell. Each lands on the top edge,
+ * where a film spreads to both ends and lets a few short drips over the front;
  * beads ride the film to the corners, run
  * down the sides with a stick-slip pace, gather into a drop under each bottom
  * corner, and that drop sags, necks and falls. Everything is a tapered capsule
@@ -27,10 +28,7 @@ export function createSim() {
 		u: 0.5,
 		w: 1,
 		breathe: i === 1, // the wide pour swells and thins slowly
-		// each pour comes and goes: [on min, on max, off min, off max] in seconds
-		pulse: i === 0 ? [9, 13, 8, 13] : [18, 26, 3, 6],
 		poured: 0,
-		enabled: true,
 		on: false,
 		landed: false,
 		stopping: false,
@@ -42,8 +40,14 @@ export function createSim() {
 		grow: 0,
 		impact: 0,
 		spawn: 0,
+		mound: 0, // the pool where it lands: 1 while pouring, easing to 0 after
 		ph: Math.random() * 6.283,
 	}));
+	// pours never overlap: one runs, it stops, a quiet spell, then the other spot
+	let nextPour = 1;
+	let quiet = 0;
+	const POUR_ON = [6, 9];
+	const POUR_QUIET = [8, 14];
 	const beads = Array.from({ length: 14 }, () => ({
 		live: false,
 		mode: 0, // 0 film, 1 side
@@ -60,18 +64,24 @@ export function createSim() {
 	const pend = [0, 1].map(() => ({ on: false, fill: 0, st: 0, vy: 0, stretching: false, ph: Math.random() * 6.283 }));
 	const trail = [0, 0];
 	// short tongues the film lets down over the front edge (kept inside the top margin)
-	const TONGUES_DESK = [0.05, 0.23, 0.41, 0.57, 0.78, 0.935];
-	const TONGUES_PHONE = [0.09, 0.36, 0.6, 0.86];
+	const TONGUES_DESK = [0.07, 0.37, 0.885];
+	const TONGUES_PHONE = [0.12, 0.81];
 	let lip = 40; // how far a drip may hang over the face before it reaches the text
-	const tongues = Array.from({ length: 6 }, (_, i) => ({
+	const tongues = Array.from({ length: 3 }, (_, i) => ({
 		on: false,
 		u: 0,
 		ph: Math.random() * 6.283,
-		sp: rand(0.03, 0.06),
-		min: [0.35, 0.55, 0.2, 0.7, 0.4, 0.3][i],
-		span: [0.45, 0.4, 0.3, 0.3, 0.5, 0.45][i],
-		r: rand(1.15, 1.4),
+		sp: rand(0.03, 0.05),
+		min: [0.5, 0.2, 0.62][i],
+		span: [0.35, 0.3, 0.3][i],
+		r: rand(1.1, 1.3),
 	}));
+
+	// the skin of the film is not a rod: it swells and thins slowly between knots
+	const KNOTS = 12;
+	let knots = 8;
+	const knotPh = Array.from({ length: KNOTS + 1 }, (_, k) => k * 2.399 + Math.random());
+	const knotSp = Array.from({ length: KNOTS + 1 }, () => rand(0.12, 0.26));
 
 	const filmY = () => -0.4 * c;
 	const sideX = (s) => (s === 0 ? -0.36 * c : W + 0.36 * c);
@@ -81,14 +91,16 @@ export function createSim() {
 	function reset() {
 		t = 0;
 		boost = 0;
-		streams.forEach((s, i) => {
+		nextPour = 1;
+		quiet = 0.35;
+		streams.forEach((s) => {
 			s.on = false;
 			s.landed = false;
 			s.stopping = false;
 			s.grow = 0;
 			s.impact = 0;
 			s.spawn = 0;
-			s.timer = i === 0 ? 2.2 : 0.35;
+			s.mound = 0;
 		});
 		beads.forEach((b) => (b.live = false));
 		drops.forEach((d) => (d.live = false));
@@ -110,7 +122,7 @@ export function createSim() {
 		s.headV = 60;
 		s.tail = top - c * 3;
 		s.tailV = 0;
-		s.timer = s.pulse ? rand(s.pulse[0], s.pulse[1]) : 0;
+		s.timer = rand(POUR_ON[0], POUR_ON[1]);
 	}
 
 	function spawnBead(s, toward, first) {
@@ -147,13 +159,18 @@ export function createSim() {
 		boost *= Math.exp(-dt / 1.6);
 		const flow = 1 + 0.9 * boost;
 
-		for (const s of streams) {
-			if (!s.enabled) continue;
-			if (!s.on) {
-				s.timer -= dt;
-				if (s.timer <= 0) start(s);
-				continue;
+		if (!streams[0].on && !streams[1].on) {
+			quiet -= dt;
+			if (quiet <= 0) {
+				start(streams[nextPour]);
+				nextPour = 1 - nextPour;
 			}
+		}
+
+		for (const s of streams) {
+			const pouring = s.on && s.landed && !s.stopping;
+			s.mound += ((pouring ? 1 : 0) - s.mound) * (1 - Math.exp(-dt / 1.4));
+			if (!s.on) continue;
 			if (!s.landed) {
 				s.headV = Math.min(s.headV + G * dt, 420);
 				s.head += s.headV * dt;
@@ -176,11 +193,11 @@ export function createSim() {
 					while (s.spawn >= 1) {
 						s.spawn -= 1;
 						const near = s.u < 0.5 ? 0 : 1;
-						spawnBead(s, Math.random() < 0.8 ? near : 1 - near);
+						spawnBead(s, Math.random() < 0.65 ? near : 1 - near);
 					}
 				}
 			}
-			if (s.pulse && s.landed && !s.stopping) {
+			if (s.landed && !s.stopping) {
 				s.timer -= dt;
 				if (s.timer <= 0) {
 					s.stopping = true;
@@ -195,7 +212,7 @@ export function createSim() {
 					s.on = false;
 					s.landed = false;
 					s.stopping = false;
-					s.timer = rand(s.pulse[2], s.pulse[3]);
+					quiet = rand(POUR_QUIET[0], POUR_QUIET[1]);
 				}
 			}
 		}
@@ -261,31 +278,62 @@ export function createSim() {
 		}
 	}
 
+	function knotR(k, re) {
+		return re * (0.62 + 0.6 * (0.5 + 0.5 * Math.sin(t * knotSp[k] + knotPh[k])));
+	}
+	function skin(out, a, b, re, fy) {
+		const x0 = edgeL();
+		const step = (edgeR() - x0) / knots;
+		for (let k = 0; k < knots; k++) {
+			const ka = x0 + k * step;
+			const kb = ka + step;
+			if (kb <= a || ka >= b) continue;
+			const ra = knotR(k, re);
+			const rb = knotR(k + 1, re);
+			const sa = Math.max(a, ka);
+			const sb = Math.min(b, kb);
+			out.cap(sa, fy, sb, fy, ra + (rb - ra) * ((sa - ka) / step), ra + (rb - ra) * ((sb - ka) / step));
+		}
+	}
+
 	function emit(out) {
 		out.begin();
 		const fy = filmY();
-		const br = 1 + 0.32 * boost;
+		const br = 1 + 0.15 * boost;
 
-		// film along the top edge, one tapered run either side of each landing
+		// film along the top edge: a thick run either side of each landing, and a
+		// lumpy skin over the whole wet stretch
+		const re = c * 0.95 * br;
+		let wl = 1e9;
+		let wr = -1e9;
+		let wl2 = 1e9;
+		let wr2 = -1e9;
 		for (const s of streams) {
-			if (!s.enabled || s.grow <= 0) continue;
+			if (s.grow <= 0) continue;
 			const x = s.u * W;
-			const rl = c * (1.0 + 1.2 * s.w) * (1 + 0.06 * Math.sin(t * 0.7 + s.ph)) * br;
-			const re = c * 0.95 * br;
+			// thick under a running pour, settling back toward a skin after it stops
+			const rl = re + (c * (1.0 + 1.2 * s.w) * (1 + 0.06 * Math.sin(t * 0.7 + s.ph)) * br - re) * (0.3 + 0.7 * s.mound);
 			const L = Math.max(edgeL(), x - s.grow);
 			const R = Math.min(edgeR(), x + s.grow);
-			// thick where the stream lands, thinning fast to a skin
 			const near = c * (3 + 5 * s.w);
-			const nl = Math.max(L, x - near);
-			const nr = Math.min(R, x + near);
-			out.cap(x, fy, nl, fy, rl, re);
-			out.cap(x, fy, nr, fy, rl, re);
-			if (nl > L) out.cap(nl, fy, L, fy, re, re);
-			if (nr < R) out.cap(nr, fy, R, fy, re, re);
-			// liquid gathers at a corner before it goes over
-			if (L <= edgeL()) out.cap(0.1 * c, fy + 0.3 * c, 0.1 * c, fy + 0.3 * c, c * 1.4 * br, c * 1.4 * br);
-			if (R >= edgeR()) out.cap(W - 0.1 * c, fy + 0.3 * c, W - 0.1 * c, fy + 0.3 * c, c * 1.4 * br, c * 1.4 * br);
+			out.cap(x, fy, Math.max(L, x - near), fy, rl, re);
+			out.cap(x, fy, Math.min(R, x + near), fy, rl, re);
+			if (wr < wl) {
+				wl = L;
+				wr = R;
+			} else if (L <= wr && R >= wl) {
+				wl = Math.min(wl, L);
+				wr = Math.max(wr, R);
+			} else {
+				wl2 = L;
+				wr2 = R;
+			}
 		}
+		if (wr > wl) skin(out, wl, wr, re, fy);
+		if (wr2 > wl2) skin(out, wl2, wr2, re, fy);
+		// liquid gathers at a corner before it goes over
+		if (wl <= edgeL() || wl2 <= edgeL()) out.cap(0.1 * c, fy + 0.3 * c, 0.1 * c, fy + 0.3 * c, c * 1.4 * br, c * 1.4 * br);
+		if (wr >= edgeR() || wr2 >= edgeR()) out.cap(W - 0.1 * c, fy + 0.3 * c, W - 0.1 * c, fy + 0.3 * c, c * 1.4 * br, c * 1.4 * br);
 
 		// tongues hanging over the front edge, only where the film has reached
 		for (const g of tongues) {
@@ -293,7 +341,7 @@ export function createSim() {
 			const x = g.u * W;
 			let wet = 0;
 			for (const s of streams) {
-				if (!s.enabled || s.grow <= 0) continue;
+				if (s.grow <= 0) continue;
 				const reach = s.grow - Math.abs(x - s.u * W);
 				if (reach > wet) wet = reach;
 			}
@@ -308,21 +356,34 @@ export function createSim() {
 			out.cap(x, len, x, len, r * 1.3 * grow, r * 1.3 * grow);
 		}
 
-		// streams from above
+		// the pool where a pour lands, fading out after it stops
 		for (const s of streams) {
-			if (!s.enabled || !s.on) continue;
+			if (s.mound < 0.03) continue;
+			const m = c * (0.9 + 2.3 * s.w) * (0.4 + 0.6 * s.mound) * (1 + 0.3 * s.impact) * br;
+			const x = s.u * W;
+			out.cap(x - m * 0.5, fy - 0.1 * c, x + m * 0.5, fy - 0.1 * c, m * 0.8 * s.mound ** 0.5, m * 0.8 * s.mound ** 0.5);
+		}
+
+		// the pour from above: thick where it leaves the source, thinning as it falls
+		for (const s of streams) {
+			if (!s.on) continue;
 			const x = s.u * W;
 			const breath = s.breathe
 				? 1 + 0.22 * Math.sin(t * 0.7 + s.ph) + 0.06 * Math.sin(t * 1.9 + s.ph * 3)
 				: 1 + 0.05 * Math.sin(t * 0.9 + s.ph * 2);
 			const k = s.w * breath * br;
-			const ra = c * 3.4 * k;
-			const rb = c * 1.9 * k;
+			const ra = c * 1.75 * k;
+			const rb = c * 0.95 * k;
 			const tail = s.stopping ? s.tail : top - c * 3;
 			const head = s.head;
 			if (head <= tail) continue;
-			const wob = Math.sin(t * 0.33 + s.ph) * 0.35 * c;
-			out.cap(x + wob, tail, x, head, ra, rb, 0.3 * c * s.w, 5 * (1 + 0.6 * boost));
+			// the source drifts a little, so the thread hangs in a soft curve, never a rod
+			const wob = (Math.sin(t * 0.19 + s.ph) * 1.4 + Math.sin(t * 0.47 + s.ph * 2) * 0.4) * c;
+			const ym = tail + (head - tail) * 0.55;
+			const xm = x + wob * 0.4;
+			const rm = ra + (rb - ra) * 0.55;
+			out.cap(x + wob, tail, xm, ym, ra, rm);
+			out.cap(xm, ym, x, head, rm, rb);
 			if (!s.landed) out.cap(x, head, x, head, rb * 1.2, rb * 1.2);
 			// two glugs sliding down the stream
 			if (s.landed) {
@@ -331,10 +392,9 @@ export function createSim() {
 					const yy = tail + ((t * 58 * (1 + 0.5 * boost) + j * 0.5 * len + s.ph * 40) % len);
 					const f = (yy - tail) / len;
 					const gr = (ra + (rb - ra) * f) * 1.2;
-					out.cap(x + wob * (1 - f), yy, x + wob * (1 - f), yy, gr, gr);
+					const gx = f < 0.55 ? x + wob + (xm - x - wob) * (f / 0.55) : xm + (x - xm) * ((f - 0.55) / 0.45);
+					out.cap(gx, yy, gx, yy, gr, gr);
 				}
-				const m = c * (0.9 + 2.3 * s.w) * (1 + 0.35 * s.impact) * br;
-				out.cap(x - m * 0.5, fy - 0.1 * c, x + m * 0.5, fy - 0.1 * c, m * 0.8, m * 0.8, 0.15 * c, 2);
 			}
 		}
 
@@ -392,10 +452,11 @@ export function createSim() {
 			bottom = yBottom;
 			phone = isPhone;
 			streams[0].u = isPhone ? 0.2 : 0.17;
-			streams[0].w = 0.72;
+			streams[0].w = 0.8;
 			streams[1].u = isPhone ? 0.66 : 0.64;
 			streams[1].w = 1;
 			lip = isPhone ? 24 : 44;
+			knots = Math.max(4, Math.min(KNOTS, Math.round(w / (c * 14))));
 			const tx = isPhone ? TONGUES_PHONE : TONGUES_DESK;
 			for (let i = 0; i < tongues.length; i++) {
 				tongues[i].on = i < tx.length;
@@ -409,7 +470,9 @@ export function createSim() {
 		time: () => t,
 		surge() {
 			boost = 1;
-			for (const s of streams) if (s.landed && !s.stopping) spawnBead(s, Math.random() < 0.5 ? 0 : 1);
+			// turning the page sheds one bead along the film and down a side
+			const s = streams[0].grow > streams[1].grow ? streams[0] : streams[1];
+			if (s.grow > 0) spawnBead(s, Math.random() < 0.5 ? 0 : 1);
 		},
 		/** Run time forward to a settled pour, for the still version. */
 		settle(seconds) {
@@ -417,6 +480,13 @@ export function createSim() {
 			const dt = 1 / 30;
 			for (let i = 0; i < seconds * 30; i++) step(dt);
 			drops.forEach((d) => (d.live = false));
+			// a pour frozen in mid-air reads as a rope, so the still has none
+			for (const s of streams) {
+				s.on = false;
+				s.landed = false;
+				s.stopping = false;
+				s.mound = Math.min(s.mound, 0.35);
+			}
 			for (const p of pend) {
 				p.stretching = false;
 				p.st = 0;

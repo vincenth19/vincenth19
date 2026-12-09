@@ -1,159 +1,188 @@
-import { atlas, glyphSvg } from './glyphs.js';
 import { FRAG, VERT } from './shader.js';
 
 /*
- * Sample 1 · Monolith. A dark stone with four faces, one per section, drawn in
- * two colours. Turn it by dragging, with the arrows beside it, the arrow keys
- * or the tabs; the face toward you is the section shown beside it in HTML.
+ * Sample 1 · Monolith. The stone is the page. Each of its four sides carries
+ * one section, as real text laid onto a polished tablet cut into the side: the
+ * text is HTML, placed with a matrix3d computed from the same camera that
+ * draws the stone, so it turns and foreshortens with it and stays sharp.
+ * Turning the stone (drag, swipe, the arrows, the arrow keys or the names
+ * under it) changes section; tapping the side that faces you takes the camera
+ * up to it, square-on, to read it and use its links.
  */
 
 const Q = Math.PI / 2;
-const W = 0.5; // half the width of a face
-const H = 2.4; // height of the body
-const P = 0.46; // height of the pointed top
-const REST = -0.56; // never face-on: the stone rests a third of the way round
-const AIM_Y = 1.38; // what the camera looks at
-const LIGHT = { az: -1.35, el: 0.52, dist: 4.6 }; // low and near, from the left
 const SECTIONS = ['Projects', 'Writing', 'Resume', 'Contact'];
+const SLUGS = ['projects', 'writing', 'resume', 'contact'];
+
+/**
+ * The stone's proportions. Its sides are one unit wide (W is half that); the
+ * tablet is the polished field on each side (half width, bottom, and the gap
+ * left above it). `rest` is how far it stands turned from square, `dist` and
+ * `eye` are where the camera stands, and `design` bounds the tablet's width in
+ * CSS px, so text is laid out at about the size it is shown.
+ */
+const SHAPES = {
+	wide: { W: 0.5, H: 1.32, P: 0.33, tw: 0.43, tb: 0.1, tt: 0.085, rest: -0.29, dist: 8.5, eye: 0.5, design: [300, 470] },
+	tall: { W: 0.5, H: 1.78, P: 0.3, tw: 0.445, tb: 0.085, tt: 0.07, rest: -0.22, dist: 9, eye: 0.45, design: [248, 330] },
+};
 
 const $ = (s) => document.querySelector(s);
-const canvas = $('#stage');
-const stage = $('.stage');
+const body = document.body;
+const root = document.documentElement;
+const world = $('.world');
+const canvas = $('#stone');
+const faces = [...document.querySelectorAll('.face')];
+const scrollers = faces.map((f) => f.querySelector('.scroll'));
+const tabs = [...document.querySelectorAll('[role="tab"]')];
 const prevBtn = $('.turn.prev');
 const nextBtn = $('.turn.next');
-const tabs = [...document.querySelectorAll('[role="tab"]')];
-const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+const backBtn = $('.back');
 const live = $('#live');
+const projectItems = [...faces[0].querySelectorAll('.work > li')];
 
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 let still = motion.matches;
-
-// the glyph beside each heading
-for (const h of document.querySelectorAll('[data-glyph]')) {
-	h.insertAdjacentHTML('afterbegin', glyphSvg(Number(h.dataset.glyph)));
-}
+const stacked = matchMedia('(max-width: 759px), (max-aspect-ratio: 4/5)');
+const fine = matchMedia('(hover: hover) and (pointer: fine)');
 
 /* ------------------------------------------------------------------ state */
 
-let theta = 0; // how far the stone has turned (radians); face i is front at -i * Q
+let S = SHAPES.wide;
+let W = 0.5;
+let H = 1.3;
+let P = 0.33;
+let REST = -0.29;
+const tab = { x: 0.43, b: 0.1, t: 1.2 };
+
+let theta = 0; // how far the stone has turned (radians); side i faces you at -i * Q
 let omega = 0;
 let target = 0;
-let shown = 0; // the section in the panel
+let front = 0; // the side the stone is turning to, or resting on
+
 let dragging = false;
-let dragId = -1;
-let dragX0 = 0;
+let down = null; // the pointer that went down, until it is a drag or a tap
 let dragTheta0 = 0;
-let dragMoved = false;
 let lastX = 0;
 let lastT = 0;
 let velX = 0;
-let monoWidth = 200; // on screen, px; sets how far a drag turns it
+let perPx = 0.004; // radians per px of drag
 
-let pointerX = 0; // -1..1, for a little parallax with a mouse
+let zoomTo = 0; // 1 while reading a side up close
+let zoomFrom = 0;
+let zoomT0 = 0;
+let zoom = 0; // eased 0..1
+const ZOOM_DUR = 1.15;
+
+let pointerX = 0; // -1..1, a little parallax with a mouse
 let pointerY = 0;
 let lookX = 0;
 let lookY = 0;
 
-let glintAt = 2.4; // seconds; the first one comes soon
+let glintAt = 3.2; // seconds; the first one comes soon
 let glint = 0;
-const GLINT_LEN = 2.6;
+const GLINT_LEN = 2.8;
 
-const idx = (a) => (((Math.round(-a / Q) % 4) + 4) % 4);
+const idx = (a) => ((Math.round(-a / Q) % 4) + 4) % 4;
 
-/* ---------------------------------------------------------------- layout */
+/* ---------------------------------------------------------------- shape */
 
-let phone = false;
-let cssW = 1;
-let cssH = 1;
-let rw = 1; // render size, px
-let rh = 1;
-let pxCss = 2; // one render pixel, in CSS px
-let shift = 0; // where the stone sits across the screen (ndc)
-let lift = 0; // and up it: a shifted lens, so its sides stay upright
-let place = 0; // where its middle should be, top to bottom (ndc)
-let tanY = 0.2;
-let tanX = 0.3;
+const planes = new Float32Array(36);
+function buildPlanes() {
+	for (let i = 0; i < 4; i++) {
+		const sx = Math.round(Math.sin(i * Q));
+		const sz = Math.round(Math.cos(i * Q));
+		planes[i * 4] = sx;
+		planes[i * 4 + 1] = 0;
+		planes[i * 4 + 2] = sz;
+		planes[i * 4 + 3] = W;
+		const nx = sx * P;
+		const ny = W;
+		const nz = sz * P;
+		const l = Math.hypot(nx, ny, nz);
+		const o = 16 + i * 4;
+		planes[o] = nx / l;
+		planes[o + 1] = ny / l;
+		planes[o + 2] = nz / l;
+		planes[o + 3] = (ny / l) * (H + P);
+	}
+	planes[32] = 0;
+	planes[33] = -1;
+	planes[34] = 0;
+	planes[35] = 0;
+}
 
-// the stacked layout: phones, portrait tablets, short landscape screens
-const stacked = matchMedia('(max-width: 759px), (max-aspect-ratio: 4/5), (max-height: 520px)');
-
-function layout() {
-	phone = stacked.matches;
-	const dpr = window.devicePixelRatio || 1;
-	cssW = stage.clientWidth;
-	cssH = stage.clientHeight;
-	// one dither pixel is a whole number of device pixels, about 2 CSS px
-	// (1.5 on a phone), so it stays crisp when the browser scales it up
-	const dev = Math.max(1, Math.round((phone ? 1.5 : 2) * dpr - 0.01));
-	pxCss = dev / dpr;
-	rw = Math.ceil(cssW / pxCss);
-	rh = Math.ceil(cssH / pxCss);
-	canvas.width = rw;
-	canvas.height = rh;
-	canvas.style.width = `${rw * pxCss}px`;
-	canvas.style.height = `${rh * pxCss}px`;
-	document.documentElement.style.setProperty('--px', `${pxCss}px`);
-
-	shift = phone ? 0 : -0.3;
-	place = phone ? 0.02 : -0.03;
-	const share = phone ? 0.72 : 0.6; // of the height the stone takes (on a phone it fills its band)
-	tanY = (H + P) / share / 2 / CAM_DIST;
-	tanX = tanY * (rw / rh); // the drawn canvas, a little larger than the stage
-	placeArrows();
-	makeArrows();
-	dirty = true;
+// a point on side i, in the stone's own frame: across (u) and up (y)
+const pt = new Float64Array(3);
+function onSide(i, u, y) {
+	const nx = Math.round(Math.sin(i * Q));
+	const nz = Math.round(Math.cos(i * Q));
+	// across runs left to right as you face the side
+	pt[0] = nx * W + nz * u;
+	pt[1] = y;
+	pt[2] = nz * W - nx * u;
+	return pt;
 }
 
 /* ---------------------------------------------------------------- camera */
 
-const CAM_DIST = 11;
-const CAM_RISE = 1.95; // how far above the stone's middle the eye is
-// world space, rebuilt each frame without allocating
-const cam = new Float32Array(3);
-const fwd = new Float32Array(3);
-const right = new Float32Array(3);
-const up = new Float32Array(3);
-const light = new Float32Array(3);
-const spot = new Float32Array(3);
-// the same, in the stone's own frame
+// world space: where the eye is, which way it looks (always level, so the
+// stone's sides stay upright, as with a shift lens), and the lens shift
+const eye = new Float64Array(3);
+let camAz = 0;
+let shX = 0;
+let shY = 0;
+let focal = 1000; // CSS px
+const fwd = new Float64Array(3);
+const right = new Float64Array(3);
+const up = new Float64Array([0, 1, 0]);
+const light = new Float64Array(3);
+const spot = new Float64Array(3);
+const fill = new Float64Array([Math.sin(1.0) * 0.96, 0.28, Math.cos(1.0) * 0.96]);
+// the same, in the stone's frame
 const camL = new Float32Array(3);
 const fwdL = new Float32Array(3);
 const rightL = new Float32Array(3);
 const upL = new Float32Array(3);
 const lightL = new Float32Array(3);
 const spotL = new Float32Array(3);
-const glintL = new Float32Array(3);
-// a faint fill from the right and in front
-const fill = new Float32Array([Math.sin(0.9) * 0.96, 0.28, Math.cos(0.9) * 0.96]);
 const fillL = new Float32Array(3);
+const glintL = new Float32Array(3);
 
-function aim(az, rise) {
-	// a level camera above the stone: verticals stay vertical, as with a
-	// shift lens, and the top is seen from above
-	const y = AIM_Y + CAM_RISE + rise;
-	cam[0] = CAM_DIST * Math.sin(az);
-	cam[1] = y;
-	cam[2] = CAM_DIST * Math.cos(az);
-	fwd[0] = -Math.sin(az);
+// the two poses the camera moves between
+const restEye = new Float64Array(3);
+const zoomEye = new Float64Array(3);
+let restSh = [0, 0];
+let zoomSh = [0, 0];
+let zoomAz = 0;
+
+function setCamera(z, orbit, rise) {
+	for (let k = 0; k < 3; k++) eye[k] = restEye[k] + (zoomEye[k] - restEye[k]) * z;
+	camAz = zoomAz * z;
+	shX = restSh[0] + (zoomSh[0] - restSh[0]) * z;
+	shY = restSh[1] + (zoomSh[1] - restSh[1]) * z;
+	// the mouse moves the eye a little round the stone and up or down
+	if (orbit) {
+		const c = Math.cos(orbit);
+		const s = Math.sin(orbit);
+		const x = eye[0];
+		const zz = eye[2];
+		eye[0] = c * x + s * zz;
+		eye[2] = -s * x + c * zz;
+		camAz += orbit;
+	}
+	if (rise) {
+		eye[1] += rise;
+		// keep the stone where it was on screen
+		shY += (rise * focal) / (restEye[2] * (ch / 2));
+	}
+	fwd[0] = -Math.sin(camAz);
 	fwd[1] = 0;
-	fwd[2] = -Math.cos(az);
-	right[0] = Math.cos(az);
+	fwd[2] = -Math.cos(camAz);
+	right[0] = Math.cos(camAz);
 	right[1] = 0;
-	right[2] = -Math.sin(az);
-	up[0] = 0;
-	up[1] = 1;
-	up[2] = 0;
-	lift = place - (AIM_Y - y) / (CAM_DIST * tanY);
+	right[2] = -Math.sin(camAz);
 }
 
-function norm(v) {
-	const l = Math.hypot(v[0], v[1], v[2]) || 1;
-	v[0] /= l;
-	v[1] /= l;
-	v[2] /= l;
-}
-
-// rotate about y by a, as three.js does
 function rotY(src, a, dst) {
 	const c = Math.cos(a);
 	const s = Math.sin(a);
@@ -164,32 +193,9 @@ function rotY(src, a, dst) {
 	dst[2] = -s * x + c * z;
 }
 
-{
-	const az = LIGHT.az;
-	light[0] = LIGHT.dist * Math.cos(LIGHT.el) * Math.sin(az);
-	light[1] = 1.2 + LIGHT.dist * Math.sin(LIGHT.el);
-	light[2] = LIGHT.dist * Math.cos(LIGHT.el) * Math.cos(az);
-	spot[0] = -light[0];
-	spot[1] = 1.35 - light[1];
-	spot[2] = -light[2];
-	norm(spot);
-}
-
-// the solid's planes, in its own frame: four sides, four roof planes, the base
-const planes = new Float32Array(36);
-for (let i = 0; i < 4; i++) {
-	const sx = Math.round(Math.sin(i * Q));
-	const sz = Math.round(Math.cos(i * Q));
-	planes.set([sx, 0, sz, W], i * 4);
-	const n = [sx * P, W, sz * P];
-	const l = Math.hypot(...n);
-	planes.set([n[0] / l, n[1] / l, n[2] / l, ((n[1] / l) * (H + P))], 16 + i * 4);
-}
-planes.set([0, -1, 0, 0], 32);
-
 /** Puts the camera and lamp into the stone's frame for a given turn. */
 function frameFor(yaw) {
-	rotY(cam, -yaw, camL);
+	rotY(eye, -yaw, camL);
 	rotY(fwd, -yaw, fwdL);
 	rotY(right, -yaw, rightL);
 	rotY(up, -yaw, upL);
@@ -198,26 +204,37 @@ function frameFor(yaw) {
 	rotY(fill, -yaw, fillL);
 }
 
-/** A point in the stone's frame to screen, in render px (y up). Writes out[0..1]. */
-const proj = new Float32Array(2);
+/** A point in the stone's frame to the screen, in CSS px (y down). Returns its depth. */
+const proj = new Float64Array(2);
 function project(x, y, z) {
 	const vx = x - camL[0];
 	const vy = y - camL[1];
 	const vz = z - camL[2];
 	const d = vx * fwdL[0] + vy * fwdL[1] + vz * fwdL[2];
-	const nx = (vx * rightL[0] + vy * rightL[1] + vz * rightL[2]) / (d * tanX) + shift;
-	const ny = (vx * upL[0] + vy * upL[1] + vz * upL[2]) / (d * tanY) + lift;
-	proj[0] = ((nx + 1) / 2) * rw;
-	proj[1] = ((ny + 1) / 2) * rh;
+	const xr = vx * rightL[0] + vy * rightL[1] + vz * rightL[2];
+	const yu = vx * upL[0] + vy * upL[1] + vz * upL[2];
+	proj[0] = cw / 2 + (focal * xr) / d + (cw / 2) * shX;
+	proj[1] = ch / 2 - (focal * yu) / d - (ch / 2) * shY;
+	return d;
+}
+
+/** The same, before the lens: x / depth and y / depth. */
+function lensless(x, y, z) {
+	const vx = x - camL[0];
+	const vy = y - camL[1];
+	const vz = z - camL[2];
+	const d = vx * fwdL[0] + vy * fwdL[1] + vz * fwdL[2];
+	proj[0] = (vx * rightL[0] + vy * rightL[1] + vz * rightL[2]) / d;
+	proj[1] = (vx * upL[0] + vy * upL[1] + vz * upL[2]) / d;
 }
 
 /** Which plane of the solid a screen point (CSS px) lands on, or -1. */
 function pick(cx, cy) {
-	const nx = (cx / (rw * pxCss)) * 2 - 1 - shift;
-	const ny = 1 - (cy / (rh * pxCss)) * 2 - lift;
-	let dx = fwdL[0] + nx * tanX * rightL[0] + ny * tanY * upL[0];
-	let dy = fwdL[1] + nx * tanX * rightL[1] + ny * tanY * upL[1];
-	let dz = fwdL[2] + nx * tanX * rightL[2] + ny * tanY * upL[2];
+	const a = (cx - cw / 2 - (cw / 2) * shX) / focal;
+	const b = (ch / 2 - (ch / 2) * shY - cy) / focal;
+	const dx = fwdL[0] + a * rightL[0] + b * upL[0];
+	const dy = fwdL[1] + a * rightL[1] + b * upL[1];
+	const dz = fwdL[2] + a * rightL[2] + b * upL[2];
 	let tin = -1e9;
 	let tout = 1e9;
 	let face = -1;
@@ -237,11 +254,255 @@ function pick(cx, cy) {
 	return tin <= tout && tin > 0 ? face : -1;
 }
 
+/* ---------------------------------------------------------------- layout */
+
+let phone = false;
+let cw = 1; // the canvas, in CSS px (a little larger than the screen)
+let ch = 1;
+let rw = 1; // render size, px
+let rh = 1;
+let pxCss = 2; // one render pixel, in CSS px
+let designW = 360;
+let designH = 500;
+
+const LIGHT = { az: -0.78, el: 0.5, dist: 4.4 };
+
+function layout() {
+	phone = stacked.matches;
+	S = phone ? SHAPES.tall : SHAPES.wide;
+	W = S.W;
+	H = S.H;
+	P = S.P;
+	REST = S.rest;
+	tab.x = S.tw;
+	tab.b = S.tb;
+	tab.t = H - S.tt;
+	buildPlanes();
+
+	const vw = innerWidth;
+	const vh = innerHeight;
+	const dpr = Math.min(window.devicePixelRatio || 1, 2);
+	// one dither pixel is a whole number of device pixels, about 2 CSS px
+	// (1.5 on a phone), so it stays crisp when the browser scales it up
+	const dev = Math.max(1, Math.round((phone ? 1.5 : 2) * dpr - 0.01));
+	pxCss = dev / dpr;
+	rw = Math.ceil(vw / pxCss);
+	rh = Math.ceil(vh / pxCss);
+	cw = rw * pxCss;
+	ch = rh * pxCss;
+	canvas.width = rw;
+	canvas.height = rh;
+	canvas.style.width = `${cw}px`;
+	canvas.style.height = `${ch}px`;
+	root.style.setProperty('--px', `${pxCss}px`);
+
+	// the lamp: low, in front and to the left
+	light[0] = LIGHT.dist * Math.cos(LIGHT.el) * Math.sin(LIGHT.az);
+	light[1] = H * 0.6 + LIGHT.dist * Math.sin(LIGHT.el);
+	light[2] = LIGHT.dist * Math.cos(LIGHT.el) * Math.cos(LIGHT.az);
+	spot[0] = -light[0];
+	spot[1] = H * 0.45 - light[1];
+	spot[2] = -light[2];
+	const sl = Math.hypot(spot[0], spot[1], spot[2]);
+	spot[0] /= sl;
+	spot[1] /= sl;
+	spot[2] /= sl;
+
+	// where the stone may stand: under the name, over its section names
+	const box = phone
+		? { l: 12, r: vw - 12, t: 70, b: vh - 98 }
+		: { l: 40, r: vw - 40, t: Math.max(54, vh * 0.065), b: vh - Math.max(86, vh * 0.1) };
+
+	// rest: the camera looks level at the stone from in front and above
+	restEye[0] = 0;
+	restEye[1] = H + S.eye;
+	restEye[2] = S.dist;
+	zoomEye.set(restEye);
+	zoomAz = 0;
+	restSh = [0, 0];
+	zoomSh = [0, 0];
+	setCamera(0, 0, 0);
+	frameFor(REST);
+	let x0 = 1e9;
+	let x1 = -1e9;
+	let y0 = 1e9;
+	let y1 = -1e9;
+	const grow = (x, y, z) => {
+		lensless(x, y, z);
+		x0 = Math.min(x0, proj[0]);
+		x1 = Math.max(x1, proj[0]);
+		y0 = Math.min(y0, proj[1]);
+		y1 = Math.max(y1, proj[1]);
+	};
+	for (const sx of [-W, W]) for (const sz of [-W, W]) for (const sy of [0, H]) grow(sx, sy, sz);
+	grow(0, H + P, 0);
+	focal = Math.min((box.r - box.l) / (x1 - x0), (box.b - box.t) / (y1 - y0));
+	restSh = [
+		((box.l + box.r) / 2 - cw / 2 - (focal * (x0 + x1)) / 2) / (cw / 2),
+		(ch / 2 - (focal * (y0 + y1)) / 2 - (box.t + box.b) / 2) / (ch / 2),
+	];
+
+	// up close: square-on to the side (a breath to its right, so it is still
+	// a solid), near enough that its tablet fills the screen
+	const zbox = phone
+		? { l: 10, r: vw - 10, t: 58, b: vh - 26 }
+		: { l: 24, r: vw - 24, t: 34, b: vh - 34 };
+	const yc = (tab.t + tab.b) / 2;
+	zoomAz = REST + (phone ? 0.04 : 0.06);
+	const cx = W * Math.sin(REST);
+	const cz = W * Math.cos(REST);
+	let dz = Math.max((focal * (tab.t - tab.b)) / (zbox.b - zbox.t), (focal * 2 * tab.x) / (zbox.r - zbox.l));
+	for (let pass = 0; pass < 3; pass++) {
+		zoomEye[0] = cx + dz * Math.sin(zoomAz);
+		zoomEye[1] = yc + 0.06;
+		zoomEye[2] = cz + dz * Math.cos(zoomAz);
+		setCamera(1, 0, 0);
+		frameFor(REST);
+		x0 = y0 = 1e9;
+		x1 = y1 = -1e9;
+		for (const u of [-tab.x, tab.x])
+			for (const y of [tab.b, tab.t]) {
+				onSide(0, u, y);
+				grow(pt[0], pt[1], pt[2]);
+			}
+		const need = Math.max((focal * (x1 - x0)) / (zbox.r - zbox.l), (focal * (y1 - y0)) / (zbox.b - zbox.t));
+		dz *= need;
+	}
+	zoomSh = [
+		((zbox.l + zbox.r) / 2 - cw / 2 - (focal * (x0 + x1)) / 2) / (cw / 2),
+		(ch / 2 - (focal * (y0 + y1)) / 2 - (zbox.t + zbox.b) / 2) / (ch / 2),
+	];
+
+	// the tablet's size as text is laid out on it: about its size at rest
+	setCamera(0, 0, 0);
+	frameFor(REST);
+	onSide(0, 0, tab.t);
+	project(pt[0], pt[1], pt[2]);
+	const top = proj[1];
+	onSide(0, 0, tab.b);
+	project(pt[0], pt[1], pt[2]);
+	const aspect = (tab.t - tab.b) / (2 * tab.x);
+	designW = Math.round(Math.min(S.design[1], Math.max(S.design[0], (proj[1] - top) / aspect)));
+	designH = Math.round(designW * aspect);
+	const pad = Math.round(designW * (phone ? 0.07 : 0.075));
+	root.style.setProperty('--pad-x', `${pad}px`);
+	root.style.setProperty('--pad-y', `${Math.round(pad * 1.05)}px`);
+	for (const f of faces) {
+		f.style.width = `${designW}px`;
+		f.style.height = `${designH}px`;
+	}
+	for (const s of scrollers) s.classList.toggle('more', s.scrollHeight > s.clientHeight + 2);
+
+	// the arrows: beside the stone on a wide screen, beside the names on a phone
+	let sx0 = 1e9;
+	let sx1 = -1e9;
+	let foot = -1e9;
+	for (const sx of [-W, W])
+		for (const sz of [-W, W]) {
+			project(sx, H * 0.42, sz);
+			sx0 = Math.min(sx0, proj[0]);
+			sx1 = Math.max(sx1, proj[0]);
+			project(sx, 0, sz);
+			foot = Math.max(foot, proj[1]);
+		}
+	const navY = phone ? vh - 76 : Math.min(vh - 62, foot + 22);
+	root.style.setProperty('--nav-y', `${navY}px`);
+	if (phone) {
+		root.style.setProperty('--arrow-y', `${navY + 20}px`);
+		root.style.setProperty('--arrow-l', '30px');
+		root.style.setProperty('--arrow-r', `${vw - 30}px`);
+	} else {
+		project(0, H * 0.42, W);
+		root.style.setProperty('--arrow-y', `${proj[1]}px`);
+		root.style.setProperty('--arrow-l', `${sx0 - 46}px`);
+		root.style.setProperty('--arrow-r', `${sx1 + 46}px`);
+	}
+	perPx = Q / Math.max(140, (sx1 - sx0) * 1.25);
+	makeArrows();
+	dirty = true;
+}
+
+/* ---------------------------------------------------------------- the words on the stone */
+
+const lastTf = ['', '', '', ''];
+const lastOp = [-1, -1, -1, -1];
+const lastVis = [null, null, null, null];
+const q = new Float64Array(8);
+
+/**
+ * Lays each side's tablet of text onto the stone: the four corners of its
+ * tablet, projected with the stone's own camera, and the projective map from
+ * the element's box onto them, as a matrix3d. A side turned away is hidden;
+ * one turned obliquely is dimmer, as it is in shadow.
+ */
+function placeFaces() {
+	for (let i = 0; i < 4; i++) {
+		const el = faces[i];
+		const nx = Math.round(Math.sin(i * Q));
+		const nz = Math.round(Math.cos(i * Q));
+		// how squarely it faces the eye
+		onSide(i, 0, (tab.t + tab.b) / 2);
+		const ex = camL[0] - pt[0];
+		const ey = camL[1] - pt[1];
+		const ez = camL[2] - pt[2];
+		const facing = (nx * ex + nz * ez) / Math.hypot(ex, ey, ez);
+		const vis = facing > 0.05;
+		if (vis !== lastVis[i]) {
+			el.style.visibility = vis ? 'visible' : 'hidden';
+			lastVis[i] = vis;
+		}
+		if (!vis) continue;
+		const corners = [
+			[-tab.x, tab.t],
+			[tab.x, tab.t],
+			[tab.x, tab.b],
+			[-tab.x, tab.b],
+		];
+		for (let k = 0; k < 4; k++) {
+			onSide(i, corners[k][0], corners[k][1]);
+			project(pt[0], pt[1], pt[2]);
+			q[k * 2] = proj[0];
+			q[k * 2 + 1] = proj[1];
+		}
+		const tf = homography(q, designW, designH);
+		if (tf !== lastTf[i]) {
+			el.style.transform = tf;
+			lastTf[i] = tf;
+		}
+		const s = Math.min(1, Math.max(0, (facing - 0.2) / 0.72));
+		const op = Math.round((0.28 + 0.72 * s * s * (3 - 2 * s)) * 100) / 100;
+		if (op !== lastOp[i]) {
+			el.style.opacity = String(op);
+			lastOp[i] = op;
+		}
+	}
+}
+
+/** The projective map from a w x h box onto the quad q (TL, TR, BR, BL), as CSS. */
+function homography(q, w, h) {
+	const [x0, y0, x1, y1, x2, y2, x3, y3] = q;
+	const sx = x0 - x1 + x2 - x3;
+	const sy = y0 - y1 + y2 - y3;
+	const dx1 = x1 - x2;
+	const dx2 = x3 - x2;
+	const dy1 = y1 - y2;
+	const dy2 = y3 - y2;
+	const den = dx1 * dy2 - dx2 * dy1;
+	const g = (sx * dy2 - dx2 * sy) / den;
+	const k = (dx1 * sy - sx * dy1) / den;
+	const a = x1 - x0 + g * x1;
+	const b = x3 - x0 + k * x3;
+	const d = y1 - y0 + g * y1;
+	const e = y3 - y0 + k * y3;
+	const r = (v) => v.toFixed(6);
+	return `matrix3d(${r(a / w)},${r(d / w)},0,${r(g / w)},${r(b / h)},${r(e / h)},0,${r(k / h)},0,0,1,0,${r(x0)},${r(y0)},0,1)`;
+}
+
 /* ---------------------------------------------------------------- arrows */
 
 /**
- * A curved arrow as 1-bit pixel art: part of a ring around the stone's side,
- * from the back to the front, its head pointing in toward the face it brings
+ * A curved arrow as 1-bit pixel art: part of a ring round the stone's side,
+ * from the back to the front, its head pointing in toward the side it brings
  * round. Drawn for the right side, mirrored for the left.
  */
 function arrowPixels() {
@@ -249,11 +510,9 @@ function arrowPixels() {
 	const h = 17;
 	const on = new Uint8Array(w * h);
 	const pts = [];
-	const cx = 2.2;
-	const cy = 8;
 	for (let a = -1.78; a <= 1.62; a += 0.01) {
-		const x = Math.round(cx + 7.2 * Math.cos(a));
-		const y = Math.round(cy + 5.9 * Math.sin(a));
+		const x = Math.round(2.2 + 7.2 * Math.cos(a));
+		const y = Math.round(8 + 5.9 * Math.sin(a));
 		const last = pts[pts.length - 1];
 		if (!last || last[0] !== x || last[1] !== y) pts.push([x, y]);
 	}
@@ -262,12 +521,10 @@ function arrowPixels() {
 	for (let i = 0; i < pts.length; i++) {
 		const a = clean[clean.length - 1];
 		const b = pts[i + 1];
-		const p = pts[i];
 		if (a && b && Math.abs(a[0] - b[0]) === 1 && Math.abs(a[1] - b[1]) === 1) continue;
-		clean.push(p);
+		clean.push(pts[i]);
 	}
 	for (const [x, y] of clean) if (x >= 0 && x < w && y >= 0 && y < h) on[y * w + x] = 1;
-	// the head, pointing left, at the arc's front end
 	const [ex, ey] = clean[clean.length - 1];
 	for (const [dx, dy] of [
 		[-1, 0],
@@ -283,10 +540,29 @@ function arrowPixels() {
 	return { w, h, on };
 }
 
+// a small arrow pointing left, for Back
+const BACK = ['...#......', '..##......', '.#########', '..##......', '...#......'];
+
+function sprite(c, w, h, at) {
+	c.width = w;
+	c.height = h;
+	const x = c.getContext('2d');
+	const img = x.createImageData(w, h);
+	for (let i = 0; i < w * h; i++) {
+		const on = at(i % w, (i / w) | 0);
+		img.data[i * 4] = 230;
+		img.data[i * 4 + 1] = 224;
+		img.data[i * 4 + 2] = 207;
+		img.data[i * 4 + 3] = on ? 255 : 0;
+	}
+	x.putImageData(img, 0, 0);
+}
+
 let arrowArt = null;
 function makeArrows() {
 	if (!arrowArt) arrowArt = arrowPixels();
 	const { w, h, on } = arrowArt;
+	const k = phone ? pxCss * 1.0 : pxCss;
 	for (const [btn, flip] of [
 		[nextBtn, false],
 		[prevBtn, true],
@@ -296,57 +572,20 @@ function makeArrows() {
 			c = document.createElement('canvas');
 			c.setAttribute('aria-hidden', 'true');
 			btn.append(c);
-			c.width = w;
-			c.height = h;
-			const x = c.getContext('2d');
-			const img = x.createImageData(w, h);
-			for (let i = 0; i < w * h; i++) {
-				const sx = i % w;
-				const sy = (i / w) | 0;
-				const src = on[sy * w + (flip ? w - 1 - sx : sx)];
-				img.data[i * 4] = 230;
-				img.data[i * 4 + 1] = 224;
-				img.data[i * 4 + 2] = 207;
-				img.data[i * 4 + 3] = src ? 255 : 0;
-			}
-			x.putImageData(img, 0, 0);
+			sprite(c, w, h, (x, y) => on[y * w + (flip ? w - 1 - x : x)]);
 		}
-		c.style.width = `${w * pxCss}px`;
-		c.style.height = `${h * pxCss}px`;
+		c.style.width = `${w * k}px`;
+		c.style.height = `${h * k}px`;
 	}
-}
-
-/** Puts the arrows just outside the stone's sides, a little below the middle. */
-function placeArrows() {
-	aim(0, 0);
-	frameFor(REST);
-	let minX = 1e9;
-	let maxX = -1e9;
-	let ys = 0;
-	for (const [x, z] of [
-		[W, W],
-		[W, -W],
-		[-W, W],
-		[-W, -W],
-	]) {
-		project(x, 1.0, z);
-		minX = Math.min(minX, proj[0]);
-		maxX = Math.max(maxX, proj[0]);
-		ys += proj[1];
+	let c = backBtn.querySelector('canvas');
+	if (!c) {
+		c = document.createElement('canvas');
+		c.setAttribute('aria-hidden', 'true');
+		backBtn.prepend(c);
+		sprite(c, BACK[0].length, BACK.length, (x, y) => BACK[y][x] === '#');
 	}
-	const k = pxCss;
-	const y = (rh - ys / 4) * k;
-	monoWidth = (maxX - minX) * k;
-	const gap = phone ? 26 : 40;
-	// on a phone the stone sits by the screen's edge: the arrows stay on it
-	const edge = 24 + (phone ? 4 : 0);
-	stage.style.setProperty('--arrow-y', `${y}px`);
-	stage.style.setProperty('--arrow-l', `${Math.max(edge, minX * k - gap)}px`);
-	stage.style.setProperty('--arrow-r', `${Math.min(cssW - edge, maxX * k + gap)}px`);
-	// the top of the stone, so the desktop text can start level with it
-	project(0, H, W);
-	document.documentElement.style.setProperty('--stone-top', `${(rh - proj[1]) * k}px`);
-	document.documentElement.style.setProperty('--stone-right', `${maxX * k}px`);
+	c.style.width = `${BACK[0].length * pxCss}px`;
+	c.style.height = `${BACK.length * pxCss}px`;
 }
 
 /* ---------------------------------------------------------------- WebGL */
@@ -358,8 +597,7 @@ let gl = canvas.getContext('webgl2', {
 	stencil: false,
 	powerPreference: 'low-power',
 });
-let U = {};
-let prog = null;
+const U = {};
 
 function compile(type, src) {
 	const s = gl.createShader(type);
@@ -370,7 +608,7 @@ function compile(type, src) {
 }
 
 function initGL() {
-	prog = gl.createProgram();
+	const prog = gl.createProgram();
 	gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
 	gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
 	gl.linkProgram(prog);
@@ -382,21 +620,9 @@ function initGL() {
 		U[name] = gl.getUniformLocation(prog, name);
 	}
 	gl.bindVertexArray(gl.createVertexArray());
-
-	const tex = gl.createTexture();
-	gl.activeTexture(gl.TEXTURE0);
-	gl.bindTexture(gl.TEXTURE_2D, tex);
-	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas());
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-	gl.uniform1i(U.uGlyph, 0);
-	gl.uniform4fv(U.uPl, planes);
-	gl.uniform2f(U.uSpot, Math.cos(0.62), Math.cos(0.2));
+	gl.uniform2f(U.uSpot, Math.cos(0.75), Math.cos(0.25));
 	gl.uniform3f(U.uInk, 12 / 255, 11 / 255, 10 / 255);
 	gl.uniform3f(U.uBone, 230 / 255, 224 / 255, 207 / 255);
-	gl.uniform2f(U.uGlyphAt, 0.6, 1.66);
 }
 
 if (gl) {
@@ -407,7 +633,30 @@ if (gl) {
 		gl = null;
 	}
 }
-if (!gl) document.documentElement.classList.add('no-gl');
+if (!gl) root.classList.add('no-gl');
+
+function draw() {
+	gl.viewport(0, 0, rw, rh);
+	gl.uniform2f(U.uRes, rw, rh);
+	gl.uniform4fv(U.uPl, planes);
+	gl.uniform3f(U.uDim, W, H, P);
+	gl.uniform3f(U.uTab, tab.x, tab.b, tab.t);
+	gl.uniform3fv(U.uCam, camL);
+	gl.uniform3fv(U.uRight, rightL);
+	gl.uniform3fv(U.uUp, upL);
+	gl.uniform3fv(U.uFwd, fwdL);
+	gl.uniform4f(U.uLens, cw / 2 / focal, ch / 2 / focal, shX, shY);
+	gl.uniform3fv(U.uLight, lightL);
+	gl.uniform3fv(U.uSpotDir, spotL);
+	gl.uniform3fv(U.uFill, fillL);
+	gl.uniform4f(U.uGlint, glintL[0], glintL[1], glintL[2], glint);
+	if (glint > 0) {
+		project(glintL[0], glintL[1], glintL[2]);
+		gl.uniform3f(U.uSpark, Math.floor(proj[0] / pxCss) + 0.5, Math.floor((ch - proj[1]) / pxCss) + 0.5, glint);
+	} else gl.uniform3f(U.uSpark, 0, 0, 0);
+	gl.uniform1f(U.uSparkLen, phone ? 7 : 9);
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
 
 /* ---------------------------------------------------------------- glint */
 
@@ -416,21 +665,20 @@ if (!gl) document.documentElement.classList.add('no-gl');
  * over the point, down the right. Returns its strength (0 when there is none)
  * and leaves where it is in glintL.
  */
-const corner = new Float32Array(4);
-const CORNERS = new Float32Array([W, W, W, -W, -W, W, -W, -W]);
-function glintAtTime(t, turning) {
-	if (still || t < glintAt) return 0;
+const corner = new Float64Array(4);
+const CORNERS = [1, 1, 1, -1, -1, 1, -1, -1];
+function glintAtTime(t, busy) {
+	if (still || zoomTo || t < glintAt) return 0;
 	const s = (t - glintAt) / GLINT_LEN;
 	if (s >= 1) {
-		glintAt = t + 7 + Math.random() * 6;
+		glintAt = t + 10 + Math.random() * 7;
 		return 0;
 	}
-	// the roof corners furthest left and right on screen
 	let lo = 1e9;
 	let hi = -1e9;
 	for (let i = 0; i < 8; i += 2) {
-		const x = CORNERS[i];
-		const z = CORNERS[i + 1];
+		const x = CORNERS[i] * W;
+		const z = CORNERS[i + 1] * W;
 		project(x, H, z);
 		if (proj[0] < lo) {
 			lo = proj[0];
@@ -456,7 +704,7 @@ function glintAtTime(t, turning) {
 		glintL[2] = corner[3] * k;
 	}
 	const strength = Math.sin(Math.PI * s) ** 1.6;
-	return turning ? strength * 0.3 : strength;
+	return busy ? strength * 0.3 : strength;
 }
 
 /* ---------------------------------------------------------------- frame */
@@ -467,7 +715,7 @@ let last = 0;
 let lastDraw = 0;
 let running = false;
 let pageShown = !document.hidden;
-let stageShown = true;
+let sleepTimer = 0;
 
 function stepSpring(dt) {
 	if (dragging) return true;
@@ -476,8 +724,8 @@ function stepSpring(dt) {
 		omega = 0;
 		return false;
 	}
-	// a heavy stone: critically damped, settles in under a second
-	const k = 38;
+	// a heavy stone: critically damped, settles in about a second
+	const k = 30;
 	const c = 2 * Math.sqrt(k);
 	let rem = dt;
 	while (rem > 0) {
@@ -494,6 +742,18 @@ function stepSpring(dt) {
 	return true;
 }
 
+function stepZoom(t) {
+	if (still) {
+		zoom = zoomTo;
+		return false;
+	}
+	const s = Math.min(1, (t - zoomT0) / ZOOM_DUR);
+	// ease in and out: a camera on a dolly, not a jump
+	const e = s < 0.5 ? 4 * s * s * s : 1 - (-2 * s + 2) ** 3 / 2;
+	zoom = zoomFrom + (zoomTo - zoomFrom) * e;
+	return s < 1;
+}
+
 function frame(now) {
 	raf = 0;
 	if (!running) return;
@@ -502,106 +762,80 @@ function frame(now) {
 	last = now;
 
 	const turning = stepSpring(dt);
-	if (dragging || turning) syncPanel();
-
-	let busy = turning || dragging;
+	const zooming = stepZoom(t);
+	let moved = turning || zooming || dirty;
 	if (!still) {
-		const f = 1 - Math.exp(-dt * 2.5);
+		const f = 1 - Math.exp(-dt * 2.2);
 		lookX += (pointerX - lookX) * f;
 		lookY += (pointerY - lookY) * f;
-		if (Math.abs(pointerX - lookX) + Math.abs(pointerY - lookY) > 0.002) busy = true;
+		if (Math.abs(pointerX - lookX) + Math.abs(pointerY - lookY) > 0.001) moved = true;
 	}
-	const sway = still ? 0 : 0.045 * Math.sin((t * Math.PI * 2) / 17) + 0.012 * Math.sin((t * Math.PI * 2) / 7.1);
-	const yaw = theta + REST + sway;
+	const away = 1 - zoom;
+	setCamera(zoom, still ? 0 : -lookX * 0.045 * away, still ? 0 : lookY * 0.12 * away);
+	frameFor(theta + REST);
+	if (moved) placeFaces();
 
-	aim(still ? 0 : -lookX * 0.07, still ? 0 : lookY * 0.35);
-	frameFor(yaw);
-	glint = gl ? glintAtTime(t, turning || dragging) : 0;
-	if (glint > 0) busy = true;
-
-	// idle: the sway is slow, 30 frames a second is plenty
-	const due = busy || dirty || (!still && now - lastDraw > 32);
+	glint = gl ? glintAtTime(t, turning || zooming) : 0;
+	// with only the glint moving, 30 frames a second is plenty
+	const due = moved || (glint > 0 && now - lastDraw > 32);
 	if (gl && due) {
 		draw();
 		lastDraw = now;
-		dirty = false;
 	}
-	if (still && !busy && !dirty) {
+	dirty = false;
+	if (!moved && glint === 0 && !dragging) {
+		// nothing moves: sleep until the next glint
 		running = false;
+		if (!still && !zoomTo) {
+			clearTimeout(sleepTimer);
+			sleepTimer = setTimeout(wake, Math.max(50, (glintAt - t) * 1000));
+		}
 		return;
 	}
 	raf = requestAnimationFrame(frame);
 }
 
-function draw() {
-	gl.viewport(0, 0, rw, rh);
-	gl.uniform2f(U.uRes, rw, rh);
-	gl.uniform3fv(U.uCam, camL);
-	gl.uniform3fv(U.uRight, rightL);
-	gl.uniform3fv(U.uUp, upL);
-	gl.uniform3fv(U.uFwd, fwdL);
-	gl.uniform4f(U.uLens, tanX, tanY, shift, lift);
-	gl.uniform3fv(U.uLight, lightL);
-	gl.uniform3fv(U.uSpotDir, spotL);
-	gl.uniform3fv(U.uFill, fillL);
-	gl.uniform4f(U.uGlint, glintL[0], glintL[1], glintL[2], glint);
-	if (glint > 0) {
-		project(glintL[0], glintL[1], glintL[2]);
-		gl.uniform3f(U.uSpark, Math.floor(proj[0]) + 0.5, Math.floor(proj[1]) + 0.5, glint);
-	} else gl.uniform3f(U.uSpark, 0, 0, 0);
-	gl.uniform1f(U.uSparkLen, phone ? 7 : 10);
-	gl.drawArrays(gl.TRIANGLES, 0, 3);
-}
-
 function wake() {
-	dirty = true;
-	if (!running && pageShown && stageShown) {
+	if (!running && pageShown) {
 		running = true;
 		last = 0;
 		raf = requestAnimationFrame(frame);
 	}
 }
 
-function sleep() {
-	running = false;
-	if (raf) cancelAnimationFrame(raf);
-	raf = 0;
+function touch() {
+	dirty = true;
+	wake();
 }
 
 document.addEventListener('visibilitychange', () => {
 	pageShown = !document.hidden;
-	if (pageShown) wake();
-	else sleep();
+	if (pageShown) touch();
+	else {
+		running = false;
+		if (raf) cancelAnimationFrame(raf);
+		raf = 0;
+		clearTimeout(sleepTimer);
+	}
 });
-
-// on a phone the stone scrolls away with the page; stop drawing it then
-if ('IntersectionObserver' in window) {
-	new IntersectionObserver((entries) => {
-		stageShown = entries[entries.length - 1].isIntersecting;
-		if (stageShown) wake();
-		else sleep();
-	}).observe(stage);
-}
 
 motion.addEventListener('change', (e) => {
 	still = e.matches;
-	wake();
+	touch();
 });
 
-/* ---------------------------------------------------------------- panel */
+/* ---------------------------------------------------------------- sections */
 
-let swapTimer = 0;
-
-function syncPanel() {
-	const i = dragging ? idx(theta) : idx(target);
-	if (i !== shown) showPanel(i);
-}
-
-function showPanel(i) {
-	const from = shown;
-	shown = i;
-	// which way it turned, for the text's small slide
-	const dir = (i - from + 4) % 4 === 1 ? 1 : -1;
+function setFront(i, say) {
+	const from = front;
+	front = i;
+	faces.forEach((f, k) => {
+		const on = k === i;
+		f.classList.toggle('front', on);
+		f.inert = !on;
+		if (on) f.removeAttribute('aria-hidden');
+		else f.setAttribute('aria-hidden', 'true');
+	});
 	tabs.forEach((t, k) => {
 		t.setAttribute('aria-selected', String(k === i));
 		t.tabIndex = k === i ? 0 : -1;
@@ -612,36 +846,34 @@ function showPanel(i) {
 	prevBtn.setAttribute('aria-label', `Turn to ${SECTIONS[p]}`);
 	nextBtn.title = SECTIONS[n];
 	prevBtn.title = SECTIONS[p];
-	if (from !== i) live.textContent = `${SECTIONS[i]}, side ${i + 1} of 4`;
-
-	clearTimeout(swapTimer);
-	if (still) {
-		panels.forEach((el, k) => {
-			el.hidden = k !== i;
-			el.classList.remove('out');
-		});
-		return;
-	}
-	for (const el of panels) if (!el.hidden) el.style.setProperty('--dir', String(dir));
-	for (const el of panels) if (!el.hidden) el.classList.add('out');
-	swapTimer = setTimeout(() => {
-		panels.forEach((el, k) => {
-			el.hidden = k !== i;
-			el.classList.toggle('out', k === i);
-		});
-		const el = panels[i];
-		el.style.setProperty('--dir', String(-dir));
-		requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('out')));
-	}, 170);
+	syncLinks();
+	if (say && from !== i) live.textContent = `${SECTIONS[i]}, side ${i + 1} of 4`;
+	if (zoomTo && history.state && history.state.mono) history.replaceState(history.state, '', `#${SLUGS[i]}`);
 }
 
-/* ---------------------------------------------------------------- input */
+/** Links are live only on the side you have come up to. */
+function syncLinks() {
+	faces.forEach((f, k) => {
+		const live = zoomTo === 1 && k === front;
+		for (const a of f.querySelectorAll('a')) {
+			if (live) a.removeAttribute('tabindex');
+			else a.tabIndex = -1;
+		}
+	});
+}
 
 function turn(steps) {
 	target -= steps * Q;
 	if (still) theta = target;
-	syncPanel();
-	wake();
+	const i = idx(target);
+	const focusIn = faces[front].contains(document.activeElement);
+	setFront(i, true);
+	if (zoomTo) {
+		markProject(null);
+		scrollers[i].scrollTop = 0;
+		if (focusIn) faces[i].focus({ preventScroll: true });
+	}
+	touch();
 }
 
 function turnTo(i) {
@@ -650,18 +882,79 @@ function turnTo(i) {
 	if (steps) turn(steps);
 }
 
+function markProject(li) {
+	for (const p of projectItems) {
+		if (p === li) p.setAttribute('aria-current', 'true');
+		else p.removeAttribute('aria-current');
+	}
+}
+
+function zoomIn(li, push = true) {
+	if (zoomTo === 1) return;
+	zoomFrom = zoom;
+	zoomTo = 1;
+	zoomT0 = performance.now() / 1000;
+	body.classList.add('zoomed');
+	// it settles on the side first, if it was still turning
+	target = Math.round(target / Q) * Q;
+	syncLinks();
+	markProject(li || null);
+	if (push) history.pushState({ mono: 1 }, '', `#${SLUGS[front]}`);
+	faces[front].focus({ preventScroll: true });
+	if (li) setTimeout(() => li.scrollIntoView({ block: 'nearest' }), still ? 0 : 700);
+	live.textContent = `Reading ${SECTIONS[front]}. Escape to step back.`;
+	touch();
+}
+
+function zoomOut() {
+	if (zoomTo === 0) return;
+	zoomFrom = zoom;
+	zoomTo = 0;
+	zoomT0 = performance.now() / 1000;
+	body.classList.remove('zoomed');
+	const focusIn = faces[front].contains(document.activeElement) || document.activeElement === backBtn;
+	syncLinks();
+	markProject(null);
+	scrollers[front].scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' });
+	if (focusIn) tabs[front].focus({ preventScroll: true });
+	glintAt = Math.max(glintAt, performance.now() / 1000 + 4);
+	touch();
+}
+
+/** Step back: through history if coming up close made an entry, so Back works too. */
+function stepBack() {
+	if (history.state && history.state.mono) history.back();
+	else zoomOut();
+}
+
+addEventListener('popstate', (e) => {
+	if (e.state && e.state.mono) zoomIn(null, false);
+	else zoomOut();
+});
+
+/* ---------------------------------------------------------------- input */
+
 nextBtn.addEventListener('click', () => turn(1));
 prevBtn.addEventListener('click', () => turn(-1));
+backBtn.addEventListener('click', stepBack);
 
 tabs.forEach((t, i) => {
-	t.addEventListener('click', () => turnTo(i));
+	t.addEventListener('click', () => {
+		if (i === front && !zoomTo) zoomIn(null);
+		else turnTo(i);
+	});
 });
 
 document.addEventListener('keydown', (e) => {
 	if (e.altKey || e.ctrlKey || e.metaKey) return;
-	// inside the section's own text, the arrow keys are left alone
-	if (e.target instanceof Element && e.target.closest('.panels')) return;
 	const onTab = e.target instanceof Element && e.target.getAttribute('role') === 'tab';
+	if (e.key === 'Escape') {
+		if (zoomTo) {
+			e.preventDefault();
+			stepBack();
+		}
+		return;
+	}
 	let go = null;
 	if (e.key === 'ArrowRight') go = () => turn(1);
 	else if (e.key === 'ArrowLeft') go = () => turn(-1);
@@ -670,109 +963,138 @@ document.addEventListener('keydown', (e) => {
 	if (!go) return;
 	e.preventDefault();
 	go();
-	if (onTab) tabs[idx(target)].focus();
+	if (onTab) tabs[front].focus();
 });
 
-canvas.addEventListener('pointerdown', (e) => {
-	if (e.button !== 0) return;
-	dragging = true;
-	dragId = e.pointerId;
-	dragX0 = lastX = e.clientX;
+function overFront(e) {
+	return faces[front].contains(e.target);
+}
+
+world.addEventListener('pointerdown', (e) => {
+	if (e.button !== 0 || dragging) return;
+	// up close, a mouse on the text selects it rather than turning the stone
+	if (zoomTo && e.pointerType === 'mouse' && overFront(e)) return;
+	down = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.target, type: e.pointerType };
+	lastX = e.clientX;
 	lastT = e.timeStamp;
 	velX = 0;
-	dragTheta0 = theta;
-	dragMoved = false;
-	omega = 0;
-	canvas.setPointerCapture(e.pointerId);
-	canvas.classList.add('grabbing');
-	wake();
 });
 
-canvas.addEventListener('pointermove', (e) => {
-	if (e.pointerType === 'mouse' && !phone) {
+world.addEventListener('pointermove', (e) => {
+	if (e.pointerType === 'mouse' && fine.matches && !zoomTo) {
 		pointerX = (e.clientX / innerWidth) * 2 - 1;
 		pointerY = (e.clientY / innerHeight) * 2 - 1;
 		wake();
 	}
-	if (!dragging || e.pointerId !== dragId) {
-		if (e.pointerType === 'mouse') hover(e);
+	if (down && e.pointerId === down.id && !dragging) {
+		const dx = e.clientX - down.x;
+		const dy = e.clientY - down.y;
+		if (Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+			dragging = true;
+			dragTheta0 = theta;
+			omega = 0;
+			world.setPointerCapture(e.pointerId);
+			world.classList.add('grabbing');
+			lastX = e.clientX;
+			lastT = e.timeStamp;
+		} else if (Math.abs(dy) > 10) down = null;
+	}
+	if (dragging && e.pointerId === down.id) {
+		const dt = Math.max(1, e.timeStamp - lastT);
+		velX = velX * 0.5 + ((e.clientX - lastX) / dt) * 0.5;
+		lastX = e.clientX;
+		lastT = e.timeStamp;
+		theta = dragTheta0 + (e.clientX - down.x) * perPx;
+		if (still) target = theta;
+		const i = idx(theta);
+		if (i !== front) setFront(i, false);
+		wake();
 		return;
 	}
-	const dx = e.clientX - dragX0;
-	if (Math.abs(dx) > 4) dragMoved = true;
-	const dt = Math.max(1, e.timeStamp - lastT);
-	velX = velX * 0.5 + ((e.clientX - lastX) / dt) * 0.5;
-	lastX = e.clientX;
-	lastT = e.timeStamp;
-	theta = dragTheta0 + dx * perPx();
-	if (still) target = theta;
-	syncPanel();
-	wake();
+	if (e.pointerType === 'mouse' && !zoomTo) hover(e);
 });
 
-function perPx() {
-	return Q / Math.max(120, monoWidth * 1.4);
-}
-
 function release(e) {
-	if (!dragging || e.pointerId !== dragId) return;
-	dragging = false;
-	canvas.classList.remove('grabbing');
-	if (!dragMoved) {
-		// a click on the face beside the front one turns to it
-		const r = canvas.getBoundingClientRect();
-		const f = pick(e.clientX - r.left, e.clientY - r.top);
-		const front = idx(theta);
-		if (f >= 0 && f < 8 && f % 4 !== front) turnTo(f % 4);
-		else {
-			target = Math.round(theta / Q) * Q;
-			wake();
-		}
+	if (!down || e.pointerId !== down.id) return;
+	const d = down;
+	down = null;
+	if (dragging) {
+		dragging = false;
+		world.classList.remove('grabbing');
+		// let the flick carry it, then settle on the nearest side
+		const fling = e.timeStamp - lastT > 80 ? 0 : velX * perPx * 1000;
+		omega = still ? 0 : fling;
+		const ahead = theta + fling * 0.24;
+		const start = Math.round(dragTheta0 / Q) * Q;
+		target = Math.max(start - 2 * Q, Math.min(start + 2 * Q, Math.round(ahead / Q) * Q));
+		if (still) theta = target;
+		setFront(idx(target), true);
+		touch();
 		return;
 	}
-	// let the flick carry it, then settle on the nearest face
-	const fling = e.timeStamp - lastT > 80 ? 0 : velX * perPx() * 1000;
-	omega = still ? 0 : fling;
-	const ahead = theta + fling * 0.22;
-	const start = Math.round(dragTheta0 / Q) * Q;
-	target = Math.max(start - 2 * Q, Math.min(start + 2 * Q, Math.round(ahead / Q) * Q));
-	if (still) theta = target;
-	syncPanel();
-	wake();
+	tap(e, d);
 }
-canvas.addEventListener('pointerup', release);
-canvas.addEventListener('pointercancel', (e) => {
-	if (!dragging || e.pointerId !== dragId) return;
+
+function tap(e, d) {
+	const onFront = faces[front].contains(d.target);
+	if (zoomTo) {
+		// a tap outside the side you are reading steps back
+		if (!onFront && !(d.target instanceof Element && d.target.closest('a, button'))) stepBack();
+		return;
+	}
+	if (onFront) {
+		zoomIn(d.target instanceof Element ? d.target.closest('.work > li') : null);
+		return;
+	}
+	const f = pick(e.clientX, e.clientY);
+	if (f < 0 || f > 7) return;
+	if (f % 4 === front) zoomIn(null);
+	else turnTo(f % 4);
+}
+
+world.addEventListener('pointerup', release);
+world.addEventListener('pointercancel', (e) => {
+	if (!down || e.pointerId !== down.id) return;
+	down = null;
+	if (!dragging) return;
 	dragging = false;
-	canvas.classList.remove('grabbing');
+	world.classList.remove('grabbing');
 	target = Math.round(theta / Q) * Q;
-	syncPanel();
-	wake();
+	setFront(idx(target), true);
+	touch();
 });
 
 function hover(e) {
-	const r = canvas.getBoundingClientRect();
-	const f = pick(e.clientX - r.left, e.clientY - r.top);
-	const front = idx(target);
-	canvas.dataset.over = f < 0 || f > 7 ? '' : f % 4 === front ? 'front' : 'side';
+	if (faces[front].contains(e.target)) {
+		world.dataset.over = 'front';
+		return;
+	}
+	const f = pick(e.clientX, e.clientY);
+	world.dataset.over = f < 0 || f > 7 ? '' : f % 4 === front ? 'front' : 'side';
 }
 
-canvas.addEventListener('pointerleave', () => {
+world.addEventListener('pointerleave', () => {
 	pointerX = 0;
 	pointerY = 0;
-	canvas.dataset.over = '';
+	world.dataset.over = '';
 	wake();
 });
 
 addEventListener('resize', () => {
 	layout();
-	wake();
+	touch();
 });
 
 /* ---------------------------------------------------------------- start */
 
-layout();
-showPanel(0);
-// it turns into place once on arrival, which also says that it turns
-if (!still) theta = 0.85;
-wake();
+{
+	// a link to a side (#resume) turns the stone to it
+	const at = SLUGS.indexOf(location.hash.slice(1));
+	if (history.state && history.state.mono) history.replaceState(null, '', location.href);
+	if (at > 0) target = theta = -at * Q;
+	layout();
+	setFront(idx(target), false);
+	// it turns into place once on arrival, which also says that it turns
+	if (!still) theta = target + 0.3;
+	touch();
+}

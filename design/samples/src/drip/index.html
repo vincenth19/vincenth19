@@ -36,7 +36,7 @@ body {
 
 /* the room: a dark wall, lit softly from above */
 .scene {
-	position: fixed; inset: 0; overflow: hidden;
+	position: fixed; inset: 0; overflow: hidden; overflow: clip;
 	background:
 		radial-gradient(56% 46% at 50% 22%, #2a2a2c 0%, #1f1f21 38%, #141415 72%, rgba(11, 11, 12, 0) 100%),
 		var(--wall);
@@ -44,34 +44,23 @@ body {
 .stage { position: absolute; inset: 0; }
 /* every plane of the object gets the same perspective tilt from main.js, each
    flattened on its own and stacked in DOM order (no 3D sorting to go wrong) */
-.shadow, .side, .face, .liquid { transform-origin: 0 0; will-change: transform; }
+.shadow, .top, .face, .liquid { transform-origin: 0 0; will-change: transform; }
 .shadow {
 	position: absolute; pointer-events: none;
 	background-size: 100% 100%; background-repeat: no-repeat;
 }
 
-/* the slab: a box, front face plus four sides going back */
+/* the slab: a front face and its top, seen from a little above (the eye sits
+   over the slab, so the top is the only side that shows) */
 .slab { position: absolute; }
-.side { position: absolute; pointer-events: none; backface-visibility: hidden; }
-.side-t {
+.top {
+	position: absolute; pointer-events: none; backface-visibility: hidden;
 	left: 0; top: calc(var(--d) * -1); width: 100%; height: var(--d);
-	background: linear-gradient(180deg, #1b1c1f, #313236);
-}
-.side-b {
-	left: 0; top: 100%; width: 100%; height: var(--d);
-	background: #070708;
-}
-.side-l {
-	top: 0; left: calc(var(--d) * -1); width: var(--d); height: 100%;
-	background: linear-gradient(90deg, #0b0b0d, #17181b);
-}
-.side-r {
-	top: 0; left: 100%; width: var(--d); height: 100%;
-	background: linear-gradient(90deg, #17181b, #0b0b0d);
+	background: linear-gradient(180deg, #2a2b2f, #3b3c41);
 }
 
 .face {
-	position: absolute; inset: 0; overflow: hidden;
+	position: absolute; inset: 0; overflow: hidden; overflow: clip;
 	background:
 		linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 38%),
 		linear-gradient(180deg, #1c1d20 0%, #18191b 55%, #151517 100%);
@@ -165,7 +154,7 @@ a:hover .ar { transform: translate(1px, -1px); }
 	image-rendering: pixelated; image-rendering: crisp-edges;
 }
 
-@media (max-width: 699px) {
+@media (max-width: 899px) {
 	:root { --d: 22px; }
 	body { font-size: 14px; line-height: 1.55; }
 	.face {
@@ -174,10 +163,10 @@ a:hover .ar { transform: translate(1px, -1px); }
 		padding: 34px 26px 24px;
 	}
 	.id p { max-width: none; }
-	.nav { grid-column: 1; grid-row: 2; align-self: start; margin: 28px 0 24px; }
+	.nav { grid-column: 1; grid-row: 2; align-self: start; margin: 16px 0 26px; }
 	.tabs { flex-direction: row; gap: 20px; }
-	.tab { padding: 6px 0 8px; }
-	.tab::before { left: 50%; top: auto; bottom: -2px; margin: 0 0 0 -2px; }
+	.tab { padding: 12px 0; }
+	.tab::before { left: 50%; top: auto; bottom: 4px; margin: 0 0 0 -2px; }
 	.panels { grid-column: 1; grid-row: 3; }
 	.projects { gap: 24px; }
 	.meta { font-size: 12.5px; }
@@ -195,10 +184,7 @@ a:hover .ar { transform: translate(1px, -1px); }
 	<div class="stage" id="stage">
 		<div class="shadow" id="shadow" aria-hidden="true"></div>
 		<div class="slab" id="slab">
-			<div class="side side-b" aria-hidden="true"></div>
-			<div class="side side-l" aria-hidden="true"></div>
-			<div class="side side-r" aria-hidden="true"></div>
-			<div class="side side-t" aria-hidden="true"></div>
+			<div class="top" aria-hidden="true"></div>
 			<main class="face" id="face">
 				<div class="sheen" id="sheen" aria-hidden="true"></div>
 				<header class="id">

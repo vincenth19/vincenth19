@@ -13,7 +13,7 @@ const reduceMq = matchMedia('(prefers-reduced-motion: reduce)');
 let reduce = reduceMq.matches;
 
 // ink: shade, body, lit streak, specular
-const PALETTE = ['#08090b', '#121619', '#35414d', '#e2eaf0'];
+const PALETTE = ['#060708', '#0d0f12', '#2c343c', '#d8e1e8'];
 
 const liquid = createLiquid(canvas, PALETTE);
 const sim = createSim();
@@ -128,40 +128,38 @@ function paintShadow(W, H, blur) {
 	return { url: cv.toDataURL(), pad };
 }
 
-const PERSPECTIVE = 1700;
 const SHADOW_Z = -150;
+// the eye: its distance from the screen, and how far above the slab's top edge
+// it sits, so the slab's top shows as a lit strip the liquid lies on
+const cam = { P: 1100, V: 0 };
 
 /**
- * Each plane of the object (shadow, four sides, face, liquid) is tilted on its
- * own, about the slab's centre, with the same perspective: `pre + rotation +
- * post`. (cx, cy) is the slab's centre from the plane's own top-left.
+ * Each plane of the object (shadow, top, face, liquid) is tilted on its own,
+ * about the slab's centre, seen from the same eye: `pre + rotation + post`.
+ * (cx, cy) is the slab's centre from the plane's own top-left.
  */
 const planes = [];
 function plane(el, cx, cy, extra) {
+	const { P, V } = cam;
 	planes.push({
 		el,
-		pre: `translate(${cx}px, ${cy}px) perspective(${PERSPECTIVE}px) `,
+		pre: `translate(${cx}px, ${cy - V}px) perspective(${P}px) translate(0px, ${V}px) `,
 		post: ` translate(${-cx}px, ${-cy}px)${extra ? ` ${extra}` : ''}`,
 	});
 }
-const sides = {
-	t: slab.querySelector('.side-t'),
-	b: slab.querySelector('.side-b'),
-	l: slab.querySelector('.side-l'),
-	r: slab.querySelector('.side-r'),
-};
+const topSide = slab.querySelector('.top');
 
 function layout() {
 	const vw = window.innerWidth;
 	const vh = window.innerHeight;
-	const phone = vw < 700;
+	const phone = vw < 900;
 	const cell = phone ? 4 : 6;
 	let W;
 	let H;
 	if (phone) {
 		const gutter = Math.max(26, Math.round(vw * 0.07));
 		W = vw - gutter * 2;
-		H = Math.min(Math.max(vh - 250, 380), 640);
+		H = Math.min(Math.max(vh - 210, 380), 660);
 		if (H > vh - 90) H = vh - 90;
 	} else {
 		W = Math.min(780, vw - 260);
@@ -171,7 +169,7 @@ function layout() {
 	W = Math.floor(W / cell) * cell;
 	H = Math.floor(H / cell) * cell;
 	const left = Math.round((vw - W) / 2);
-	const top = Math.round((vh - H) * (phone ? 0.6 : 0.58));
+	const top = Math.round((vh - H) * (phone ? 0.55 : 0.58));
 	Object.assign(geo, { vw, vh, W, H, left, top, cell, phone });
 
 	slab.style.left = `${left}px`;
@@ -180,16 +178,21 @@ function layout() {
 	slab.style.height = `${H}px`;
 	tablist.setAttribute('aria-orientation', phone ? 'horizontal' : 'vertical');
 
-	const T = phone ? 22 : 34;
+	const T = phone ? 32 : 46;
 	document.documentElement.style.setProperty('--d', `${T}px`);
+	cam.P = phone ? 900 : 1300;
+	cam.V = H / 2 + (phone ? 230 : 340);
 	planes.length = 0;
 	const cx = W / 2;
 	const cy = H / 2;
 
-	// the shadow sits on the wall behind; scaled back up so perspective does not shrink it
+	// the shadow sits on the wall behind; scaled back up so perspective does not
+	// shrink it, and pushed down so the eye above does not pull it up
 	const blur = phone ? 34 : 52;
 	const sh = paintShadow(W, H, blur);
-	const k = ((PERSPECTIVE - SHADOW_Z) / PERSPECTIVE) * 1.01;
+	const depth = (cam.P - SHADOW_Z) / cam.P;
+	const k = depth * 1.01;
+	const drop = (cam.V + (phone ? 34 : 54)) * depth - cam.V;
 	shadow.style.backgroundImage = `url(${sh.url})`;
 	shadow.style.left = `${left - sh.pad}px`;
 	shadow.style.top = `${top - sh.pad}px`;
@@ -197,22 +200,20 @@ function layout() {
 	shadow.style.height = `${H + sh.pad * 2}px`;
 	const scx = cx + sh.pad;
 	const scy = cy + sh.pad;
-	plane(shadow, scx, scy, `translate3d(${scx}px, ${scy + (phone ? 34 : 54)}px, ${SHADOW_Z}px) scale(${k}) translate(${-scx}px, ${-scy}px)`);
+	plane(shadow, scx, scy, `translate3d(${scx}px, ${scy + drop}px, ${SHADOW_Z}px) scale(${k}) translate(${-scx}px, ${-scy}px)`);
 
-	// sides, hinged on the face's edges and folded back
-	plane(sides.t, cx, cy + T, `translate(0, ${T}px) rotateX(90deg) translate(0, ${-T}px)`);
-	plane(sides.b, cx, cy - H, 'rotateX(-90deg)');
-	plane(sides.l, cx + T, cy, `translate(${T}px, 0) rotateY(-90deg) translate(${-T}px, 0)`);
-	plane(sides.r, cx - W, cy, 'rotateY(90deg)');
+	// the top, hinged on the face's top edge and folded back
+	plane(topSide, cx, cy + T, `translate(0, ${T}px) rotateX(90deg) translate(0, ${-T}px)`);
 	plane(face, cx, cy, '');
 
 	if (liquid) {
 		const overX = 60;
 		const overTop = 110;
 		const overBot = 80;
-		const ox = -Math.ceil((left + overX) / cell) * cell;
+		// only as wide as the slab and its side runs; from above the screen to below it
+		const ox = -Math.ceil(overX / cell) * cell;
 		const oy = -Math.ceil((top + overTop) / cell) * cell;
-		const gw = Math.ceil((vw + overX - (left + ox)) / cell);
+		const gw = Math.ceil((W + overX * 2) / cell);
 		const gh = Math.ceil((vh + overBot - (top + oy)) / cell);
 		canvas.style.left = `${left + ox}px`;
 		canvas.style.top = `${top + oy}px`;
@@ -228,6 +229,7 @@ function layout() {
 /* ---------- light and tilt ---------- */
 
 const pointer = { x: 0, y: 0, active: false, tx: 0, ty: 0 };
+const aim = { nx: 0, ny: 0 };
 const view = { rx: 0, ry: 0, lx: 0, ly: 0, lastT: '', lastS: '' };
 let orient = null;
 
@@ -292,7 +294,9 @@ function targets(time) {
 		pointer.tx = W * (0.3 + nx * 0.25);
 		pointer.ty = -H * 0.45;
 	}
-	return { nx, ny };
+	aim.nx = nx;
+	aim.ny = ny;
+	return aim;
 }
 
 function applyView(rx, ry, lx, ly, force) {
@@ -314,8 +318,8 @@ function applyView(rx, ry, lx, ly, force) {
 
 let raf = 0;
 let last = 0;
-const MAX_TILT_X = 3.2;
-const MAX_TILT_Y = 4.5;
+const MAX_TILT_X = 2.4;
+const MAX_TILT_Y = 3;
 
 function frame(now) {
 	raf = requestAnimationFrame(frame);

@@ -11,154 +11,177 @@
 :root {
 	--ink: #0c0b0a;
 	--bone: #e6e0cf;
-	--dim: rgb(230 224 207 / 0.6);
-	--faint: rgb(230 224 207 / 0.36);
+	--dim: rgb(230 224 207 / 0.64);
+	--faint: rgb(230 224 207 / 0.4);
+	--ghost: rgb(230 224 207 / 0.24);
 	--px: 2px;
-	--side: 48px;
+	--side: 44px;
 	color-scheme: dark;
 }
 * { box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 html { background: var(--ink); -webkit-text-size-adjust: 100%; }
 body {
 	margin: 0;
 	background: var(--ink);
 	color: var(--bone);
-	font: 13px/1.65 "Plex", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	font: 13px/1.6 "Plex", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
-	font-feature-settings: "zero" 0;
 }
 h1, h2, h3, p, ol, ul { margin: 0; padding: 0; font-weight: 400; font-size: inherit; }
 ol, ul { list-style: none; }
-a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: var(--faint); transition: text-decoration-color .2s; }
-a:hover { text-decoration-color: currentColor; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
 :focus-visible { outline: 1px solid var(--bone); outline-offset: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* the stone */
-.stage { position: fixed; inset: 0; overflow: hidden; }
-.stage canvas#stage { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: pan-y; cursor: grab; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
-.stage canvas#stage[data-over="side"] { cursor: pointer; }
-.stage canvas#stage.grabbing { cursor: grabbing; }
-.no-gl .stage canvas#stage { visibility: hidden; }
+/* the stone, and the words laid on its sides */
+.world { position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: grab; }
+.world.grabbing, .world.grabbing * { cursor: grabbing !important; }
+#stone { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.no-gl #stone { visibility: hidden; }
+.world[data-over="side"] { cursor: pointer; }
 
-.turn {
-	position: absolute; top: var(--arrow-y, 50%);
-	width: 48px; height: 48px; margin: -24px 0 0 -24px;
-	display: grid; place-items: center;
-	background: none; border: 0; padding: 0; color: inherit;
-	cursor: pointer; opacity: .55; transition: opacity .35s;
-	-webkit-tap-highlight-color: transparent;
+.face {
+	position: absolute; left: 0; top: 0;
+	transform-origin: 0 0;
+	visibility: hidden;
+	pointer-events: none;
+	contain: layout style;
 }
-.turn.prev { left: var(--arrow-l, 30%); }
-.turn.next { left: var(--arrow-r, 60%); }
-.turn:focus-visible { opacity: 1; }
-@media (hover: hover) { .turn:hover { opacity: 1; } .turn:hover canvas { animation-duration: 1.6s; } }
-.turn canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; animation: nudge 4.8s steps(1, end) infinite; }
-.turn.prev canvas { --way: 1; }
-.turn.next canvas { --way: -1; }
-@keyframes nudge {
-	0%, 82%, 100% { transform: none; }
-	86%, 94% { transform: translateX(calc(var(--px) * var(--way))); }
+.face.front { pointer-events: auto; cursor: zoom-in; }
+.face:focus { outline: none; }
+.zoomed .face.front { cursor: auto; user-select: text; -webkit-user-select: text; }
+.scroll {
+	height: 100%;
+	overflow: hidden;
+	touch-action: none;
+	padding: var(--pad-y) var(--pad-x);
+	scrollbar-width: none;
+	overscroll-behavior: contain;
 }
+.scroll::-webkit-scrollbar { display: none; }
+.zoomed .face.front .scroll { overflow-y: auto; touch-action: pan-y; }
 
-.hint { position: fixed; right: var(--side); bottom: 26px; font-size: 11px; color: var(--faint); letter-spacing: .04em; pointer-events: none; }
-.hint .touch { display: none; }
-@media (hover: none) and (pointer: coarse) { .hint .mouse { display: none; } .hint .touch { display: inline; } }
-
-/* who */
-.id { position: fixed; left: var(--side); top: 40px; z-index: 1; }
-.id h1 { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
-.id p { color: var(--dim); margin-top: 4px; }
-
-/* the four sides, as tabs */
-.faces { position: fixed; right: var(--side); top: 40px; z-index: 1; }
-.faces [role="tablist"] { display: flex; gap: 26px; }
-.faces button {
-	appearance: none; background: none; border: 0; margin: 0; padding: 4px 0; color: var(--faint);
-	font: inherit; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; cursor: pointer;
-	position: relative; transition: color .3s;
+/* what is cut into each side */
+.face h2 {
+	font-size: 10.5px; letter-spacing: .26em; text-transform: uppercase;
+	padding-bottom: 13px; margin-bottom: 26px;
+	border-bottom: 1px solid var(--ghost);
+	display: flex; justify-content: space-between; align-items: baseline;
 }
-.faces button:hover { color: var(--dim); }
-.faces button[aria-selected="true"] { color: var(--bone); }
-.faces button[aria-selected="true"]::before {
-	content: ""; position: absolute; left: calc(var(--px) * -6); top: 50%;
-	width: calc(var(--px) * 2); height: calc(var(--px) * 2); margin-top: calc(var(--px) * -1); background: currentColor;
-}
-
-/* what the front face says */
-.panels {
-	position: absolute; z-index: 1;
-	left: max(calc(var(--stone-right, 45vw) + 13vw), 54vw);
-	top: max(var(--stone-top, 25vh), 112px);
-	width: min(440px, calc(100vw - max(calc(var(--stone-right, 45vw) + 13vw), 54vw) - var(--side)));
-	padding-bottom: 72px;
-}
-.panel { transition: opacity .42s ease, transform .6s cubic-bezier(.2, .7, .2, 1); }
-.panel.out { opacity: 0; transform: translateX(calc(var(--dir, 1) * -14px)); transition-duration: .17s, .17s; }
-.panel h2 {
-	display: flex; align-items: center; gap: 12px;
-	font-size: 11px; letter-spacing: .2em; text-transform: uppercase;
-	margin-bottom: 30px;
-}
-.glyph { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 6.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.lede { color: var(--dim); margin-bottom: 26px; max-width: 36ch; }
-
-.work { display: grid; gap: 28px; }
-.work h3 { font-size: 14px; display: flex; align-items: baseline; gap: 14px; }
+.face h2 .no { color: var(--faint); letter-spacing: .16em; }
+.work { display: grid; gap: 24px; }
+.work li { position: relative; }
+.work h3 { font-size: 14.5px; line-height: 1.4; display: flex; align-items: baseline; gap: 12px; }
 .work .yr { font-size: 11px; color: var(--faint); letter-spacing: .08em; }
-.work p { color: var(--dim); margin-top: 3px; max-width: 38ch; }
-.links { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 7px; font-size: 12px; }
+.work p { color: var(--dim); margin-top: 4px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 7px; font-size: 12px; }
+.face a { color: var(--dim); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: transparent; transition: color .3s, text-decoration-color .3s; pointer-events: none; }
+.zoomed .face.front a { color: var(--bone); text-decoration-color: var(--faint); pointer-events: auto; }
+.zoomed .face.front a:hover { text-decoration-color: currentColor; }
 .out-icon { width: 7px; height: 7px; margin-left: 5px; vertical-align: 1px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+/* a mark beside the project you came in for */
+.work li::before {
+	content: ""; position: absolute; left: calc(var(--pad-x) * -0.62); top: .62em;
+	width: 4px; height: 4px; background: var(--bone); opacity: 0; transition: opacity .4s;
+}
+@media (hover: hover) and (pointer: fine) { .face.front .work li:hover::before { opacity: .5; } }
+.work li[aria-current="true"]::before { opacity: 1 !important; }
 
-.jobs { display: grid; gap: 16px; }
-.job { display: grid; grid-template-columns: 11ch 1fr; column-gap: 18px; }
-.job .when { color: var(--faint); font-size: 12px; padding-top: 1px; }
-.job .org { color: var(--dim); }
+.note { font-size: 14px; line-height: 1.55; }
+.soon { margin-top: 30px; }
+.soon h3 { font-size: 10.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+.soon p { color: var(--dim); }
 
-.soon { margin-top: 28px; }
-.soon h3 { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--faint); margin-bottom: 6px; }
-.soon p { color: var(--dim); max-width: 38ch; }
-.note { font-size: 14px; max-width: 34ch; }
+.lede { color: var(--dim); margin-bottom: 26px; }
+.jobs { display: grid; gap: 17px; }
+.job { display: grid; grid-template-columns: 10.5ch minmax(0, 1fr); column-gap: 14px; }
+.job .when { color: var(--faint); font-size: 11.5px; padding-top: 1px; white-space: nowrap; }
+.job .role { display: block; }
+.job .org { display: block; color: var(--dim); }
 
 .mail { font-size: 15px; display: inline-block; }
-.socials { display: grid; grid-template-columns: repeat(3, max-content); gap: 10px 26px; margin-top: 26px; font-size: 12px; }
+.face .mail { color: var(--bone); }
+.socials { display: grid; grid-template-columns: repeat(2, max-content); gap: 10px 34px; margin-top: 30px; font-size: 12.5px; }
+.contact-note { color: var(--faint); font-size: 11.5px; margin-top: 8px; }
+
+/* who */
+.id { position: fixed; left: var(--side); top: 36px; z-index: 2; transition: opacity .5s; pointer-events: none; }
+.id h1 { font-size: 11.5px; letter-spacing: .22em; text-transform: uppercase; }
+.id p { color: var(--dim); margin-top: 3px; font-size: 12.5px; }
+
+/* the sides, by name, and the arrows that turn it */
+.nav { pointer-events: none; position: fixed; left: 0; right: 0; top: var(--nav-y, calc(100% - 64px)); z-index: 2; display: flex; justify-content: center; transition: opacity .5s, visibility .5s; }
+.nav [role="tablist"] { display: flex; gap: 6px; pointer-events: auto; }
+.tab {
+	appearance: none; background: none; border: 0; margin: 0; padding: 12px 10px; color: var(--faint);
+	font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; cursor: pointer;
+	position: relative; transition: color .3s;
+}
+.tab:hover { color: var(--dim); }
+.tab[aria-selected="true"] { color: var(--bone); }
+.tab::after {
+	content: ""; position: absolute; left: 50%; bottom: 4px; width: 3px; height: 3px; margin-left: -1.5px;
+	background: currentColor; opacity: 0; transition: opacity .3s;
+}
+.tab[aria-selected="true"]::after { opacity: 1; }
+
+.turn {
+	position: fixed; top: var(--arrow-y, 50%);
+	width: 48px; height: 48px; margin: -24px 0 0 -24px;
+	display: grid; place-items: center;
+	background: none; border: 0; padding: 0;
+	cursor: pointer; opacity: .5; transition: opacity .35s, visibility .5s;
+	-webkit-tap-highlight-color: transparent;
+	z-index: 2; pointer-events: auto;
+}
+.turn.prev { left: var(--arrow-l, 30%); }
+.turn.next { left: var(--arrow-r, 70%); }
+.turn:focus-visible { opacity: 1; }
+@media (hover: hover) { .turn:hover { opacity: 1; } }
+.turn canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+.zoomed .nav, .zoomed .turn { opacity: 0; visibility: hidden; }
+.zoomed .id { opacity: 0; }
+
+.back {
+	position: fixed; left: calc(var(--side) - 12px); top: 24px; z-index: 3;
+	display: flex; align-items: center; gap: 10px;
+	appearance: none; background: none; border: 0; padding: 12px;
+	font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim);
+	cursor: pointer; opacity: 0; visibility: hidden; transition: opacity .4s, visibility .4s, color .3s;
+}
+.back:hover { color: var(--bone); }
+.back canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.zoomed .back { opacity: 1; visibility: visible; transition-delay: .25s; }
 
 .sample { position: fixed; left: 16px; bottom: 12px; z-index: 2; font-size: 11px; color: rgb(230 224 207 / 0.3); text-decoration: none; letter-spacing: .02em; }
 .sample:hover { color: var(--dim); }
 
-/* phone: the name and the sides on the left, the stone beside them, the words
-   under both. (The owner: a stone alone across the whole first screen was a
-   waste of space; keep this band compact, the content starts on screen one.) */
-@media (max-width: 759px), (max-aspect-ratio: 4/5), (max-height: 520px) {
-	/* one centred column on a wide stacked screen (a tablet held upright) */
-	:root { --side: max(20px, calc((100vw - 560px) / 2)); --band: clamp(270px, 38svh, 340px); }
-	body {
-		display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		grid-template-rows: auto var(--band) auto auto;
-		grid-template-areas: "id stage" "faces stage" "panels panels" "sample sample";
-		padding: 0 var(--side) 0;
-	}
-	.id { grid-area: id; position: static; padding-top: 24px; }
-	.id h1 { font-size: 11px; }
-	.id p { font-size: 12px; line-height: 1.55; }
-	.stage { grid-area: 1 / 2 / 3 / 3; position: relative; inset: auto; height: calc(var(--band) + 24px); margin-right: calc(var(--side) * -1); }
-	/* the arrows and the tabs say it already, and it would sit on the stone's shadow */
-	.hint { display: none; }
-	.faces { grid-area: faces; position: static; align-self: end; padding-bottom: 6px; }
-	.faces [role="tablist"] { flex-direction: column; align-items: flex-start; gap: 0; }
-	.faces button { padding: 8px 0 8px 14px; font-size: 10.5px; letter-spacing: .16em; }
-	.faces button[aria-selected="true"]::before { left: 0; }
-	.panels { grid-area: panels; position: static; width: auto; padding: 28px 0 48px; }
-	.job { grid-template-columns: 9ch 1fr; column-gap: 14px; }
-	.job .when { font-size: 11px; padding-top: 2px; }
-	.panel h2 { margin-bottom: 22px; }
-	.socials { grid-template-columns: repeat(2, max-content); }
-	.sample { grid-area: sample; position: static; display: block; padding: 0 0 18px; }
+@media (max-width: 759px), (max-aspect-ratio: 4/5) {
+	:root { --side: 20px; }
+	.id { top: 22px; }
+	.id h1 { font-size: 10.5px; }
+	.id p { font-size: 12px; }
+	.nav [role="tablist"] { gap: 0; }
+	.tab { padding: 12px 7px; font-size: 10px; letter-spacing: .15em; }
+	.face h2 { margin-bottom: 20px; padding-bottom: 11px; font-size: 10px; }
+	.work { gap: 18px; }
+	.work h3 { font-size: 14px; }
+	.work p { font-size: 12.5px; }
+	.links { font-size: 12px; margin-top: 5px; }
+	.lede { margin-bottom: 18px; font-size: 12.5px; }
+	.jobs { gap: 12px; }
+	.job { grid-template-columns: 1fr; }
+	.job .when { font-size: 10.5px; letter-spacing: .04em; }
+	.job .role, .job .org { font-size: 12.5px; line-height: 1.5; }
+	.socials { gap: 9px 28px; margin-top: 24px; }
+	.back { top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.turn canvas { animation: none; }
-	.panel, .panel.out { transition: none; }
+	.nav, .turn, .id, .back, .tab, .face a, .work li::before { transition: none !important; }
 }
 </style>
 </head>
@@ -168,78 +191,86 @@ a:hover { text-decoration-color: currentColor; }
 	<p>Build full-stack web and mobile apps.</p>
 </header>
 
-<div class="stage">
-	<canvas id="stage" role="img" aria-label="A dark stone with a pointed top. Each of its four sides is one section; turn it to change section."></canvas>
-	<button class="turn prev" type="button" aria-label="Turn to Contact"></button>
-	<button class="turn next" type="button" aria-label="Turn to Writing"></button>
-	<p class="hint" aria-hidden="true"><span class="mouse">Drag to turn, or use the arrow keys</span><span class="touch">Swipe to turn</span></p>
-</div>
+<main class="world">
+	<canvas id="stone" aria-hidden="true"></canvas>
 
-<nav class="faces" aria-label="Sides of the stone">
-	<div role="tablist" aria-label="Sections">
-		<button role="tab" id="tab-0" aria-controls="side-0" aria-selected="true" type="button">Projects</button>
-		<button role="tab" id="tab-1" aria-controls="side-1" aria-selected="false" tabindex="-1" type="button">Writing</button>
-		<button role="tab" id="tab-2" aria-controls="side-2" aria-selected="false" tabindex="-1" type="button">Resume</button>
-		<button role="tab" id="tab-3" aria-controls="side-3" aria-selected="false" tabindex="-1" type="button">Contact</button>
-	</div>
-</nav>
-
-<main class="panels">
-	<section class="panel" id="side-0" role="tabpanel" aria-labelledby="tab-0">
-		<h2 data-glyph="0">Projects</h2>
-		<ol class="work">
-			<li>
-				<h3>Super Space <span class="yr">2026</span></h3>
-				<p>Spotlight for Omarchy that gets what you mean.</p>
-				<div class="links"><a href="https://github.com/vincenth19/omarchy-super-space">View on GitHub<svg class="out-icon" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></div>
-			</li>
-			<li>
-				<h3>Basilica</h3>
-				<p>A theme for the Omarchy desktop.</p>
-			</li>
-			<li>
-				<h3>CovidTracker <span class="yr">2021</span></h3>
-				<p>COVID-19 numbers for Indonesia, made readable.</p>
-				<div class="links"><a href="https://covidtracker.pages.dev">Visit the site<svg class="out-icon" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a><a href="https://github.com/vincenth19/covidtracker">Source<svg class="out-icon" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></div>
-			</li>
-		</ol>
-	</section>
-
-	<section class="panel" id="side-1" role="tabpanel" aria-labelledby="tab-1" hidden>
-		<h2 data-glyph="1">Writing</h2>
-		<p class="note">Notes on building, designing and shipping software.</p>
-		<div class="soon">
-			<h3>Coming soon</h3>
-			<p>The first posts are still being written. This page fills up once they are ready.</p>
+	<section class="face" id="face-0" role="tabpanel" aria-labelledby="tab-0" tabindex="-1" data-i="0">
+		<div class="scroll">
+			<h2>Projects</h2>
+			<ol class="work">
+				<li>
+					<h3>Super Space <span class="yr">2026</span></h3>
+					<p>Spotlight for Omarchy that gets what you mean.</p>
+					<p class="links"><a href="https://github.com/vincenth19/omarchy-super-space">View on GitHub<svg class="out-icon" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></p>
+				</li>
+				<li>
+					<h3>Basilica</h3>
+					<p>A theme for the Omarchy desktop.</p>
+				</li>
+				<li>
+					<h3>CovidTracker <span class="yr">2021</span></h3>
+					<p>COVID-19 numbers for Indonesia, made readable.</p>
+					<p class="links"><a href="https://covidtracker.pages.dev">Visit the site<svg class="out-icon" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a><a href="https://github.com/vincenth19/covidtracker">Source<svg class="out-icon" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 6.5 6.5 1.5M2.5 1.5h4v4"/></svg></a></p>
+				</li>
+			</ol>
 		</div>
 	</section>
 
-	<section class="panel" id="side-2" role="tabpanel" aria-labelledby="tab-2" hidden>
-		<h2 data-glyph="2">Resume</h2>
-		<p class="lede">Building for web and mobile since 2020, from design to deploy.</p>
-		<ol class="jobs">
-			<li class="job"><span class="when">2024 – now</span><span><span class="role">Software Engineer</span><br><span class="org">Universal Edge AI · Brisbane, AU</span></span></li>
-			<li class="job"><span class="when">2023</span><span><span class="role">Front-end Developer Lead</span><br><span class="org">IFG Life · Indonesia</span></span></li>
-			<li class="job"><span class="when">2022</span><span><span class="role">Project Manager</span><br><span class="org">Moduit Digital Indonesia</span></span></li>
-			<li class="job"><span class="when">2021 – 22</span><span><span class="role">Software Engineer</span><br><span class="org">Aigens Technology · Hong Kong / Indonesia</span></span></li>
-			<li class="job"><span class="when">2020 – 21</span><span><span class="role">Software Engineer</span><br><span class="org">Dell Technologies · Malaysia</span></span></li>
-		</ol>
+	<section class="face" id="face-1" role="tabpanel" aria-labelledby="tab-1" tabindex="-1" data-i="1">
+		<div class="scroll">
+			<h2>Writing</h2>
+			<p class="note">Notes on building, designing and shipping software.</p>
+			<div class="soon">
+				<h3>Coming soon</h3>
+				<p>The first posts are still being written. This page fills up once they are ready.</p>
+			</div>
+		</div>
 	</section>
 
-	<section class="panel" id="side-3" role="tabpanel" aria-labelledby="tab-3" hidden>
-		<h2 data-glyph="3">Contact</h2>
-		<a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a>
-		<ul class="socials">
-			<li><a href="https://github.com/vincenth19">GitHub</a></li>
-			<li><a href="https://www.linkedin.com/in/vincenth19/">LinkedIn</a></li>
-			<li><a href="https://x.com/vincenth19_">X</a></li>
-			<li><a href="https://www.tiktok.com/@vincent.sprint">TikTok</a></li>
-			<li><a href="https://www.instagram.com/vincent.sprint/">Instagram</a></li>
-			<li><a href="https://www.youtube.com/@vincent.sprint">YouTube</a></li>
-		</ul>
+	<section class="face" id="face-2" role="tabpanel" aria-labelledby="tab-2" tabindex="-1" data-i="2">
+		<div class="scroll">
+			<h2>Resume</h2>
+			<p class="lede">Building for web and mobile since 2020, from design to deploy.</p>
+			<ol class="jobs">
+				<li class="job"><span class="when">2024 – now</span><span><span class="role">Software Engineer</span><span class="org">Universal Edge AI · Brisbane, AU</span></span></li>
+				<li class="job"><span class="when">2023</span><span><span class="role">Front-end Developer Lead</span><span class="org">IFG Life · Indonesia</span></span></li>
+				<li class="job"><span class="when">2022</span><span><span class="role">Project Manager</span><span class="org">Moduit Digital Indonesia</span></span></li>
+				<li class="job"><span class="when">2021 – 22</span><span><span class="role">Software Engineer</span><span class="org">Aigens Technology · Hong Kong / Indonesia</span></span></li>
+				<li class="job"><span class="when">2020 – 21</span><span><span class="role">Software Engineer</span><span class="org">Dell Technologies · Malaysia</span></span></li>
+			</ol>
+		</div>
+	</section>
+
+	<section class="face" id="face-3" role="tabpanel" aria-labelledby="tab-3" tabindex="-1" data-i="3">
+		<div class="scroll">
+			<h2>Contact</h2>
+			<a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a>
+			<ul class="socials">
+				<li><a href="https://github.com/vincenth19">GitHub</a></li>
+				<li><a href="https://www.linkedin.com/in/vincenth19/">LinkedIn</a></li>
+				<li><a href="https://x.com/vincenth19_">X</a></li>
+				<li><a href="https://www.tiktok.com/@vincent.sprint">TikTok</a></li>
+				<li><a href="https://www.instagram.com/vincent.sprint/">Instagram</a></li>
+				<li><a href="https://www.youtube.com/@vincent.sprint">YouTube</a></li>
+			</ul>
+		</div>
 	</section>
 </main>
 
+<nav class="nav" aria-label="Sides of the stone">
+	<button class="turn prev" type="button" aria-label="Turn to Contact"></button>
+	<div role="tablist" aria-label="Sections">
+		<button class="tab" role="tab" id="tab-0" aria-controls="face-0" aria-selected="true" type="button">Projects</button>
+		<button class="tab" role="tab" id="tab-1" aria-controls="face-1" aria-selected="false" tabindex="-1" type="button">Writing</button>
+		<button class="tab" role="tab" id="tab-2" aria-controls="face-2" aria-selected="false" tabindex="-1" type="button">Resume</button>
+		<button class="tab" role="tab" id="tab-3" aria-controls="face-3" aria-selected="false" tabindex="-1" type="button">Contact</button>
+	</div>
+	<button class="turn next" type="button" aria-label="Turn to Writing"></button>
+</nav>
+
+<button class="back" type="button" aria-label="Back to the stone"><span aria-hidden="true">Back</span></button>
+
+<p class="sr-only" id="how">Each side of the stone is one section. Use the left and right arrow keys to turn it, and Enter to read the side facing you; Escape steps back.</p>
 <a class="sample" href="./index.html">Sample 1 · Monolith</a>
 <div class="sr-only" id="live" aria-live="polite"></div>
 <!-- bundle -->
