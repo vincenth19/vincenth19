@@ -20,7 +20,6 @@ import { gfrag, INKFRAG, PFRAG, PVERT, VERT } from './shader.js';
 const Q = Math.PI / 2;
 const SECTIONS = ['Projects', 'Writing', 'Resume', 'Contact'];
 const SLUGS = ['projects', 'writing', 'resume', 'contact'];
-const ART_HASH = '#projects/super-space';
 
 /* ---------------------------------------------------------------- the stone */
 
@@ -126,10 +125,23 @@ const inscriptions = [...document.querySelectorAll('.ins')].map((el) => ({
 	})),
 }));
 const byFace = [0, 1, 2, 3].map((i) => inscriptions.filter((s) => s.face === i));
-const listIns = inscriptions.find((s) => s.id === 'list');
-const artIns = inscriptions.find((s) => s.id === 'super-space');
-let art = false; // Super Space is cut into side 0 in place of the list
-const shownOn = (i) => (i === 0 ? (art ? artIns : listIns) : byFace[i][0]);
+// the pages that are cut into a side in place of its list, and the link to each
+const PAGES = [
+	{ list: 'list', page: 'super-space', hash: '#projects/super-space' },
+	{ list: 'writing', page: 'sample-post', hash: '#writing/sample-post' },
+]
+	.map((d) => ({
+		...d,
+		listIns: inscriptions.find((s) => s.id === d.list),
+		ins: inscriptions.find((s) => s.id === d.page),
+	}))
+	.filter((d) => d.listIns && d.ins)
+	.map((d) => ({ ...d, side: d.ins.face }));
+const isPage = (s) => PAGES.some((d) => d.ins === s);
+const listOn = [0, 1, 2, 3].map((i) => byFace[i].find((s) => !isPage(s)));
+let open = null; // the page cut into its side, if one is
+const shownOn = (i) => (open && open.side === i ? open.ins : listOn[i]);
+const pageFor = (hash) => PAGES.find((d) => d.hash === hash) || null;
 
 /* ---------------------------------------------------------------- camera */
 
@@ -239,14 +251,14 @@ let rh = 1;
 const grain = () => (phone ? 1.5 : 2);
 
 function sizeCanvas() {
-	// the screen's own pixels (up to two to a CSS px): the outlines are a pixel
-	// or two wide, as sharp as the type on the stone
-	// within a budget of pixels, so a big 2x screen does not cost four times a 1x one
-	const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.2e6 / (vw * vh))));
+	// the screen's own pixels, exactly: a drawing scaled by anything but one is
+	// a blur (only a vast window drops to a half or a whole CSS px)
+	let dpr = Math.min(window.devicePixelRatio || 1, 3);
+	if (vw * vh * dpr * dpr > 15e6) dpr = Math.max(1, Math.floor(Math.sqrt(15e6 / (vw * vh)) * 2) / 2);
 	pxCss = 1 / dpr;
 	watchDpr();
-	rw = Math.ceil(vw * dpr);
-	rh = Math.ceil(vh * dpr);
+	rw = Math.round(vw * dpr);
+	rh = Math.round(vh * dpr);
 	canvas.width = rw;
 	canvas.height = rh;
 	canvas.style.width = `${rw * pxCss}px`;
@@ -265,7 +277,7 @@ function onDpr() {
 	touch();
 }
 
-function layout() {
+function layout(masksNow) {
 	phone = narrow.matches;
 	L = phone ? LOOK.tall : LOOK.wide;
 	vw = innerWidth;
@@ -327,6 +339,8 @@ function layout() {
 
 	sizeCanvas();
 	measure();
+	if (masksNow) drawMasks();
+	else drawMasksSoon();
 	sizePage();
 
 	// the names of the sides and the arrows: beside the stone where you read
@@ -347,6 +361,8 @@ function layout() {
 const range = document.createRange();
 function measure() {
 	world.classList.add('measuring');
+	// the type's own colours, not hidden for the letters cut over it
+	for (const f of faces) f.classList.remove('cut');
 	const unhid = [];
 	for (const s of inscriptions)
 		if (s.el.hidden) {
@@ -386,6 +402,7 @@ function measure() {
 			b.rows = rows;
 		}
 	}
+	if (gl) for (const s of inscriptions) collectRuns(s);
 	for (const s of unhid) s.el.hidden = true;
 	world.classList.remove('measuring');
 }
@@ -624,12 +641,16 @@ function initGL() {
 	stoneProg = program(VERT, gfrag(P.toFixed(3)), U);
 	gl.uniform4fv(U.uPl, planes);
 	gl.uniform4fv(U.uEdge, edges);
-	gl.uniform3f(U.uInkK, 0.75, 0.5, 0.18); // hatching, stipple, grit
+	gl.uniform3f(U.uInkK, 0.6, 0.4, 0.144); // hatching, stipple, grit
+	gl.uniform1i(U.uMask, 1);
 	inkProg = program(VERT, INKFRAG, UI);
 	gl.uniform1i(UI.uG, 0);
-	gl.uniform1f(UI.uInkA, 0.8);
-	gl.uniform1f(UI.uEdgeA, 0.95);
+	gl.uniform1f(UI.uInkA, 1);
+	gl.uniform1f(UI.uEdgeA, 0.76);
 	quadVao = gl.createVertexArray();
+	maskTex = null;
+	maskDims = '';
+	allocMasks(1, 1, 1);
 	gTex = gl.createTexture();
 	gFbo = gl.createFramebuffer();
 	partProg = program(PVERT, PFRAG, UP);
@@ -659,6 +680,309 @@ function sizeGBuffer() {
 	gl.bindFramebuffer(gl.FRAMEBUFFER, gFbo);
 	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gTex, 0);
 	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+/* ---------------------------------------------------------------- the letters, for cutting */
+
+/*
+ * To cut the words into the stone, each inscription's letters are drawn once,
+ * white on black, into a mask at the screen's own resolution: a stack of
+ * layers, each a strip of the column, overlapping a little so the grooves are
+ * shaded across the joins. Pass one reads it and shades each groove's walls
+ * by the same light as the rest of the stone. A secondary line is cut less
+ * deep (it is drawn grey), a link's underline is a hairline cut, and the
+ * little drawn marks (arrows, icons) are cut too.
+ */
+const MASK_PAD = 4; // mask px each layer repeats of its neighbours
+let maskTex = null;
+let maskDims = '';
+let maskS = 1; // mask px per column px
+let maskTH = 2048;
+let maskStride = 2040;
+let maskW = 1;
+let masksReady = false;
+const maskCanvas = document.createElement('canvas');
+const mctx = maskCanvas.getContext('2d');
+
+function allocMasks(w, h, n) {
+	const dims = `${w}x${h}x${n}`;
+	if (maskTex && dims === maskDims) return;
+	if (maskTex) gl.deleteTexture(maskTex);
+	maskDims = dims;
+	maskTex = gl.createTexture();
+	gl.activeTexture(gl.TEXTURE1);
+	gl.bindTexture(gl.TEXTURE_2D_ARRAY, maskTex);
+	gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8, w, h, n);
+	gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	gl.activeTexture(gl.TEXTURE0);
+}
+
+// how deep a colour of type is cut: the full ink, the second and third greys
+function weightOf(c) {
+	const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?/.exec(c);
+	if (!m) return 1;
+	const a = m[4] === undefined ? 1 : +m[4];
+	return Math.min(1, +m[1] / 226) * a;
+}
+
+const metrics = new Map();
+function fontMetrics(font) {
+	let v = metrics.get(font);
+	if (!v) {
+		mctx.font = font;
+		const t = mctx.measureText('Hg');
+		const a = t.fontBoundingBoxAscent ?? t.actualBoundingBoxAscent;
+		const d = t.fontBoundingBoxDescent ?? t.actualBoundingBoxDescent;
+		v = [a, d];
+		metrics.set(font, v);
+	}
+	return v;
+}
+
+/** Every word of an inscription (and its underlines and marks), where it sits in the column: read while it is laid out flat. */
+function collectRuns(s) {
+	metrics.clear();
+	const base = s.el.getBoundingClientRect();
+	const runs = [];
+	const unders = [];
+	const marks = [];
+	let el0 = null;
+	let st = null;
+	const add = (r, text) => {
+		if (r.width < 0.5) return;
+		const [a, d] = fontMetrics(st.font);
+		const top = r.top - base.top;
+		const by = top + (r.height - (a + d)) / 2 + a;
+		const x = r.left - base.left;
+		runs.push({ x, top, h: r.height, w: r.width, by, t: st.up ? text.toUpperCase() : text, font: st.font, ls: st.ls, wgt: st.w });
+		if (st.deco) {
+			const y = by + st.uOff;
+			const u = unders.find((q) => q.el === st.deco && Math.abs(q.y - y) < 2);
+			if (u) {
+				u.x0 = Math.min(u.x0, x);
+				u.x1 = Math.max(u.x1, x + r.width - st.ls);
+			} else unders.push({ el: st.deco, x0: x, x1: x + r.width - st.ls, y, wgt: st.uW });
+		}
+	};
+	const walk = document.createTreeWalker(s.el, NodeFilter.SHOW_TEXT);
+	for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+		const t = n.nodeValue;
+		if (!t.trim()) continue;
+		const el = n.parentElement;
+		if (el !== el0) {
+			el0 = el;
+			const cs = getComputedStyle(el);
+			const deco = el.closest('a, mark');
+			const dcs = deco && getComputedStyle(deco);
+			const under = dcs && dcs.textDecorationLine.includes('underline');
+			st = {
+				font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`,
+				ls: parseFloat(cs.letterSpacing) || 0,
+				up: cs.textTransform === 'uppercase',
+				w: weightOf(cs.color),
+				// what changes as you use it (the copy button's word, its message) stays as type
+				skip: !!el.closest('.sr-only, .copy-btn, .said'),
+				deco: under ? deco : null,
+				uOff: under ? parseFloat(dcs.textUnderlineOffset) || 3 : 0,
+				uW: under ? Math.max(0.45, weightOf(dcs.textDecorationColor)) : 0,
+			};
+		}
+		if (st.skip) continue;
+		const re = /\S+/g;
+		let m;
+		while ((m = re.exec(t))) {
+			range.setStart(n, m.index);
+			range.setEnd(n, m.index + m[0].length);
+			const rs = range.getClientRects();
+			if (rs.length === 1) add(rs[0], m[0]);
+			else
+				// a word broken across lines: letter by letter
+				for (let i = 0; i < m[0].length; i++) {
+					range.setStart(n, m.index + i);
+					range.setEnd(n, m.index + i + 1);
+					add(range.getBoundingClientRect(), m[0][i]);
+				}
+		}
+	}
+	for (const svg of s.el.querySelectorAll('svg')) {
+		const r = svg.getBoundingClientRect();
+		if (r.width < 1 || svg.closest('.sr-only')) continue;
+		const cs = getComputedStyle(svg);
+		marks.push({ svg, cs: { fill: cs.fill, stroke: cs.stroke, sw: cs.strokeWidth, cap: cs.strokeLinecap, join: cs.strokeLinejoin }, x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, wgt: weightOf(cs.color) });
+	}
+	s.runs = runs;
+	s.unders = unders;
+	s.marks = marks;
+}
+
+// the drawn marks, as images (they arrive a moment later and the masks are drawn again)
+const markImgs = new Map();
+let markWait = 0;
+function markImage(m) {
+	const c = m.svg.cloneNode(true);
+	c.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+	c.removeAttribute('class');
+	c.setAttribute('width', String(Math.ceil(m.w * maskS)));
+	c.setAttribute('height', String(Math.ceil(m.h * maskS)));
+	const paint = (v) => (v === 'none' ? 'none' : '#fff');
+	c.setAttribute('style', `color:#fff;fill:${paint(m.cs.fill)};stroke:${paint(m.cs.stroke)};stroke-width:${m.cs.sw};stroke-linecap:${m.cs.cap};stroke-linejoin:${m.cs.join};overflow:visible`);
+	const key = new XMLSerializer().serializeToString(c);
+	let e = markImgs.get(key);
+	if (!e) {
+		const img = new Image();
+		e = { img, ok: false };
+		markImgs.set(key, e);
+		markWait++;
+		img.onload = img.onerror = () => {
+			e.ok = img.complete && img.naturalWidth > 0;
+			if (--markWait === 0) {
+				drawMasks();
+				touch();
+			}
+		};
+		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(key)}`;
+	}
+	return e.ok ? e.img : null;
+}
+
+function drawRun(r) {
+	mctx.font = r.font;
+	mctx.globalAlpha = r.wgt;
+	if (!r.ls) {
+		const w = mctx.measureText(r.t).width;
+		if (w > 0 && Math.abs(w - r.w) > 0.4) {
+			mctx.save();
+			mctx.translate(r.x, r.by);
+			mctx.scale(r.w / w, 1);
+			mctx.fillText(r.t, 0, 0);
+			mctx.restore();
+		} else mctx.fillText(r.t, r.x, r.by);
+		return;
+	}
+	// spaced letters, one by one
+	const ws = [...r.t].map((ch) => mctx.measureText(ch).width);
+	const total = ws.reduce((a, b) => a + b, 0) + r.ls * ws.length;
+	const k = total > 0 ? r.w / total : 1;
+	let x = r.x;
+	[...r.t].forEach((ch, i) => {
+		mctx.fillText(ch, x, r.by);
+		x += (ws[i] + r.ls) * k;
+	});
+}
+
+/** Draws every inscription's letters into the mask layers. */
+function drawMasks() {
+	masksReady = false;
+	if (!gl || gl.isContextLost() || !inscriptions[0].runs) {
+		applyCut();
+		return;
+	}
+	const maxL = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);
+	const maxT = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+	maskTH = Math.min(2048, maxT);
+	maskStride = maskTH - 2 * MASK_PAD;
+	const colW = col + 48;
+	const layersAt = (S) => inscriptions.reduce((n, s) => n + Math.ceil(((s.height + 40) * S + MASK_PAD) / maskStride), 0);
+	// the screen's resolution, or under it if that would be a great deal of memory
+	let S = 1 / pxCss;
+	while (S > 1 && (layersAt(S) > maxL || layersAt(S) * maskTH * colW * S > 80e6)) S = Math.max(1, S - 0.25);
+	maskS = S;
+	maskW = Math.min(maxT, Math.ceil(colW * S));
+	let layer = 0;
+	for (const s of inscriptions) {
+		const n = Math.ceil(((s.height + 40) * S + MASK_PAD) / maskStride);
+		s.mask = { base: layer, n };
+		layer += n;
+	}
+	allocMasks(maskW, maskTH, Math.max(1, layer));
+	if (maskCanvas.width !== maskW) maskCanvas.width = maskW;
+	if (maskCanvas.height !== maskTH) maskCanvas.height = maskTH;
+	gl.activeTexture(gl.TEXTURE1);
+	gl.bindTexture(gl.TEXTURE_2D_ARRAY, maskTex);
+	gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+	for (const s of inscriptions) {
+		const imgs = s.marks.map((m) => markImage(m));
+		for (let k = 0; k < s.mask.n; k++) {
+			const y0 = k * maskStride - MASK_PAD;
+			mctx.setTransform(1, 0, 0, 1, 0, 0);
+			mctx.globalAlpha = 1;
+			mctx.fillStyle = '#000';
+			mctx.fillRect(0, 0, maskW, maskTH);
+			mctx.setTransform(S, 0, 0, S, 0, -y0);
+			mctx.fillStyle = '#fff';
+			const top = y0 / S - 40;
+			const bot = (y0 + maskTH) / S + 40;
+			for (const r of s.runs) if (r.top < bot && r.top + r.h > top) drawRun(r);
+			for (const u of s.unders)
+				if (u.y > top && u.y < bot) {
+					mctx.globalAlpha = u.wgt;
+					mctx.fillRect(u.x0, u.y - 0.5, u.x1 - u.x0, 1);
+				}
+			s.marks.forEach((m, i) => {
+				if (imgs[i] && m.y < bot && m.y + m.h > top) {
+					mctx.globalAlpha = m.wgt;
+					mctx.drawImage(imgs[i], m.x, m.y, m.w, m.h);
+				}
+			});
+			gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, s.mask.base + k, maskW, maskTH, 1, gl.RED, gl.UNSIGNED_BYTE, maskCanvas);
+		}
+	}
+	gl.activeTexture(gl.TEXTURE0);
+	masksReady = true;
+	applyCut();
+	dirty = true;
+}
+
+// while a window is being resized, the plain type shows until it settles
+let maskTimer = 0;
+function drawMasksSoon() {
+	clearTimeout(maskTimer);
+	masksReady = false;
+	applyCut();
+	maskTimer = setTimeout(() => {
+		drawMasks();
+		touch();
+	}, 160);
+}
+
+/** What pass one needs to cut the letters: each side's inscription, how far cut, and the lines being worked. */
+const insU = new Float32Array(16);
+const rowU = new Float32Array(64);
+function setLetterUniforms() {
+	const t = performance.now() / 1000;
+	let crumbleSide = -1;
+	let crumble = 0;
+	for (let i = 0; i < 4; i++) {
+		let s = shownOn(i);
+		if (tr && tr.side === i) {
+			s = tr.swapped ? tr.to : tr.from;
+			if (tr.carved && !tr.swapped) {
+				crumbleSide = i;
+				crumble = Math.min(1, (t - tr.t0) / SWAP);
+			}
+		}
+		const ok = masksReady && s && s.mask;
+		insU[i * 4] = ok ? s.mask.base : -1;
+		insU[i * 4 + 1] = ok ? s.height : 0;
+		insU[i * 4 + 2] = tr && tr.side === i ? (tr.carved ? 1 : 0) : cutNow[i];
+		insU[i * 4 + 3] = i === crumbleSide ? crumble : 0;
+	}
+	gl.uniform4fv(U.uIns, insU);
+	gl.uniform4f(U.uCol, U0, ppu, CONTENT_TOP, 1 / uy);
+	gl.uniform4f(U.uMaskG, maskS, maskStride, MASK_PAD, col);
+	const w = cutWin;
+	const crTop = tr ? tr.ytop : 0;
+	gl.uniform4f(U.uWin, w.side, Math.max(-1e6, Math.min(1e6, w.top)), Math.max(-1e6, Math.min(1e6, w.bottom)), crTop);
+	gl.uniform4f(U.uWinS, 1, 0, tr ? 0.6 / tr.yspan : 0, Math.min(1e6, w.yAll));
+	rowU.fill(0);
+	w.rows.forEach((r, k) => rowU.set([r[0], r[1], r[2], 0], k * 4));
+	gl.uniform4fv(U.uRow, rowU);
+	gl.activeTexture(gl.TEXTURE1);
+	gl.bindTexture(gl.TEXTURE_2D_ARRAY, maskTex);
+	gl.activeTexture(gl.TEXTURE0);
 }
 
 /* ---------------------------------------------------------------- chips and dust */
@@ -709,6 +1033,20 @@ function flick(i, x, y, dust) {
 	);
 }
 
+/** A chip flying back into side i, to land at a point of its words after life seconds. */
+function inbound(i, x, y, life) {
+	wordsAt(i, x, y, 0.004);
+	const tx = pt[0];
+	const ty = pt[1];
+	const tz = pt[2];
+	const out = 0.1 + Math.random() * 0.26;
+	const across = (Math.random() - 0.5) * 0.24;
+	const rise = 0.02 + Math.random() * 0.14;
+	const ox = NX[i] * out + NZ[i] * across;
+	const oz = NZ[i] * out - NX[i] * across;
+	spawn(tx + ox, ty + rise, tz + oz, -ox / life, -rise / life, -oz / life, life, 3, Math.random() < 0.35 ? 2 : 1);
+}
+
 function stepParticles(dt) {
 	for (let i = 0; i < pCount; i++) {
 		pLife[i] -= dt;
@@ -724,8 +1062,10 @@ function stepParticles(dt) {
 			i--;
 			continue;
 		}
-		const g = pKind[i] === 0 ? 2.6 : 0.5;
-		const drag = pKind[i] === 0 ? 0.6 : 2.2;
+		// a chip flying back in goes straight home
+		const k = pKind[i];
+		const g = k === 3 ? 0 : k === 0 ? 2.6 : 0.5;
+		const drag = k === 3 ? 0 : k === 0 ? 0.6 : 2.2;
 		const o = i * 3;
 		pVel[o] -= pVel[o] * drag * dt;
 		pVel[o + 2] -= pVel[o + 2] * drag * dt;
@@ -772,7 +1112,8 @@ function draw() {
 	gl.uniform3fv(U.uFwd, fwdL);
 	gl.uniform3fv(U.uL, lightL);
 	gl.uniform4f(U.uGlint, glintL[0], glintL[1], glintL[2], glint);
-	gl.uniform4f(U.uDress, 0, dress.top, dress.bottom, dress.amount);
+	gl.uniform4f(U.uDress, dress.side, dress.top, dress.bottom, dress.amount);
+	setLetterUniforms();
 	gl.uniform1f(U.uCssU, 1 / ppu);
 	gl.uniform1f(U.uPx, pxCss);
 	gl.uniform1f(U.uScroll, scrollPx);
@@ -803,7 +1144,7 @@ function draw() {
 		pData[o] = pPos[i * 3];
 		pData[o + 1] = pPos[i * 3 + 1];
 		pData[o + 2] = pPos[i * 3 + 2];
-		pData[o + 3] = Math.min(1, (pLife[i] / pSpan[i]) * 1.8);
+		pData[o + 3] = pKind[i] === 3 ? Math.min(1, ((pSpan[i] - pLife[i]) / pSpan[i]) * 4) : Math.min(1, (pLife[i] / pSpan[i]) * 1.8);
 		pData[o + 4] = pKind[i];
 		pData[o + 5] = pSize[i];
 	}
@@ -839,12 +1180,15 @@ if (!gl) root.classList.add('no-gl');
 canvas.addEventListener('webglcontextlost', (e) => {
 	e.preventDefault();
 	root.classList.add('no-gl');
+	masksReady = false;
+	applyCut();
 });
 canvas.addEventListener('webglcontextrestored', () => {
 	try {
 		gW = gH = 0;
 		initGL();
 		root.classList.remove('no-gl');
+		drawMasks();
 	} catch (e) {
 		console.warn(e);
 	}
@@ -886,11 +1230,13 @@ function glintAtTime(t) {
 /* ---------------------------------------------------------------- re-chisel */
 
 /*
- * Opening Super Space recuts side 0. The words in view break up, block after
- * block from the top, into dots that fall away as chips and dust, and the
- * stone is dressed smooth; then the new words are cut in, line by line from
- * the top, each line run along by a bright cutting edge that throws a chip or
- * two. Lines out of view are simply there when you scroll to them.
+ * Opening a page (Super Space, a post) recuts its side. The words in view
+ * break up, block after block from the top, into dots that fall away as chips
+ * and dust, and the stone is dressed smooth; then the new words are cut in,
+ * line by line from the top, each line run along by a bright cutting edge
+ * that throws a chip or two. Lines out of view are simply there when you
+ * scroll to them. With the letters cut into the stone itself, the stone's
+ * own letters crumble and are cut; with plain type, the type does.
  */
 const ERASE = 0.24; // s, for one block to crumble
 const ERASE_GAP = 0.035;
@@ -919,7 +1265,7 @@ function makeMasks() {
 	}
 }
 
-const dress = { top: 0, bottom: 0, amount: 0, t0: -1 };
+const dress = { side: 0, top: 0, bottom: 0, amount: 0, t0: -1 };
 let tr = null;
 
 function resetBlock(b) {
@@ -948,17 +1294,41 @@ function setMask(b, k) {
 /** Is a block on screen now? (Its last placement says so.) */
 const inView = (b) => !b.parked && b.tf !== '';
 
-function rechisel(from, to) {
+/** The column y (design px) at the top of the screen, and design px per screen px down it, now. */
+function viewOfColumn(i) {
+	setCamera(camY0 - scrollNow() * uy + camOff, theta);
+	const top = (CONTENT_TOP - (camL[1] + heightFor(0))) / uy;
+	const bot = (CONTENT_TOP - (camL[1] + heightFor(vh - bar))) / uy;
+	return [top, Math.max(1, bot - top)];
+}
+
+function rechisel(from, to, side) {
 	if (tr) finishChisel();
+	if (flip) endFlip();
 	from.el.inert = true;
 	from.el.setAttribute('aria-hidden', 'true');
-	const visible = front === 0 && lastVis[0] && !dragging;
+	const visible = front === side && lastVis[side] && !dragging;
 	if (still || !visible || !gl) {
-		swapPlain(from, to);
+		swapPlain(from, to, side);
 		return;
 	}
 	const t0 = performance.now() / 1000;
-	tr = { t0, from, to, erase: [], rows: [], blocks: [], swapped: false, end: 0 };
+	const [ytop, yspan] = viewOfColumn(side);
+	tr = {
+		t0,
+		from,
+		to,
+		side,
+		erase: [],
+		rows: [],
+		blocks: [],
+		swapped: false,
+		end: 0,
+		// with the letters cut in the stone, the stone's own letters crumble and are cut
+		carved: cutNow[side] === 1 && masksReady,
+		ytop,
+		yspan,
+	};
 	// what is in view crumbles, top first; the rest goes with it unseen
 	let j = 0;
 	for (const b of from.blocks) {
@@ -966,7 +1336,7 @@ function rechisel(from, to) {
 		else b.el.classList.add('gone');
 	}
 	// the dressed band: what can be seen of the face
-	setCamera(camY0 - scrollNow() * uy + camOff, theta);
+	dress.side = side;
 	dress.top = camL[1] + heightFor(0);
 	dress.bottom = camL[1] + heightFor(vh);
 	dress.t0 = t0;
@@ -991,7 +1361,7 @@ function toTopFor(s) {
 
 /** The new words appear: in view, each line is scheduled to be cut; out of view, they are just there. */
 function beginCutting(t) {
-	const { to } = tr;
+	const { to, side } = tr;
 	for (const b of to.blocks) resetBlock(b);
 	to.el.hidden = false;
 	to.el.inert = false;
@@ -999,13 +1369,14 @@ function beginCutting(t) {
 	setCamera(camY0, 0);
 	const bottom = vh - bar;
 	let at = t + 0.02;
+	tr.yAll = Infinity;
 	for (const b of to.blocks) {
-		wordsAt(0, 0, b.by);
+		wordsAt(side, 0, b.by);
 		project(pt[0], pt[1], pt[2]);
 		if (proj[1] > bottom || !b.rows.length) continue;
 		const entry = { b, rows: [], started: false, done: false };
 		for (const r of b.rows) {
-			wordsAt(0, 0, b.by + r[0]);
+			wordsAt(side, 0, b.by + r[0]);
 			project(pt[0], pt[1], pt[2]);
 			if (proj[1] > bottom) break;
 			const len = (r[3] - r[2]) / col;
@@ -1014,10 +1385,26 @@ function beginCutting(t) {
 		}
 		if (!entry.rows.length) continue;
 		at += BLOCK_GAP;
-		b.el.style.clipPath = 'inset(0 100% 100% 0)';
-		b.clip = 'x';
+		if (!tr.carved) {
+			b.el.style.clipPath = 'inset(0 100% 100% 0)';
+			b.clip = 'x';
+		}
 		tr.blocks.push(entry);
 	}
+	// the bands the stone's letters are cut in, top down: each line to the start of the next
+	const bands = [];
+	for (const e of tr.blocks) for (const row of e.rows) bands.push(row);
+	for (let k = 0; k < bands.length; k++) {
+		const row = bands[k];
+		const b = tr.blocks.find((e) => e.rows.includes(row)).b;
+		row.y0 = b.by + row.r[0];
+		row.x0 = b.bx + row.r[2];
+		row.x1 = b.bx + row.r[3];
+	}
+	for (let k = 0; k < bands.length; k++) bands[k].y1 = k + 1 < bands.length ? Math.max(bands[k].y0 + 1, bands[k + 1].y0) : bands[k].y0 + (bands[k].r[1] - bands[k].r[0]) + 10;
+	tr.bands = bands;
+	// below the last line cut in view, the letters are simply there
+	if (bands.length) tr.yAll = bands[bands.length - 1].y1;
 	tr.end = at + 0.3;
 	sizePage();
 }
@@ -1026,6 +1413,7 @@ const ease = (x) => 1 - (1 - x) * (1 - x);
 
 function stepChisel(t) {
 	const k = t - tr.t0;
+	const side = tr.side;
 	// the dressing comes and goes
 	const dk = k / 0.9;
 	dress.amount = dk >= 1 ? 0 : Math.sin(Math.PI * Math.min(1, dk)) * 0.9;
@@ -1043,7 +1431,7 @@ function stepChisel(t) {
 			const rows = b.rows.slice(0, 8);
 			for (const r of rows) {
 				for (let c = 0; c < 5; c++) {
-					flick(0, b.bx + r[2] + Math.random() * (r[3] - r[2]), b.by + r[0] + Math.random() * (r[1] - r[0]), c >= 3);
+					flick(side, b.bx + r[2] + Math.random() * (r[3] - r[2]), b.by + r[0] + Math.random() * (r[1] - r[0]), c >= 3);
 				}
 			}
 		}
@@ -1056,8 +1444,10 @@ function stepChisel(t) {
 			continue;
 		}
 		crumbling = true;
-		setMask(b, Math.min(15, Math.floor(s * 17)));
-		b.fall = 5 * s * s;
+		if (!tr.carved) {
+			setMask(b, Math.min(15, Math.floor(s * 17)));
+			b.fall = 5 * s * s;
+		}
 	}
 	if (!crumbling && !tr.from.el.hidden) {
 		tr.from.el.hidden = true;
@@ -1067,10 +1457,16 @@ function stepChisel(t) {
 	if (!tr.swapped && k >= SWAP) {
 		tr.swapped = true;
 		beginCutting(SWAP);
-		if (tr.to === artIns) artIns.el.querySelector('.headline').focus({ preventScroll: true });
-		else listIns.el.querySelector('[data-open][href]').focus({ preventScroll: true });
+		focusAfterCut(tr.to);
 	}
 	hCount = 0;
+	cutWin.side = -1;
+	if (tr.carved && tr.swapped) {
+		cutWin.side = side;
+		cutWin.yAll = tr.yAll;
+		cutWin.rows.length = 0;
+	}
+	let firstPending = null;
 	for (const entry of tr.blocks) {
 		if (entry.done) continue;
 		const b = entry.b;
@@ -1083,12 +1479,12 @@ function stepChisel(t) {
 			const r = row.r;
 			if (p > 0 && !entry.started) {
 				entry.started = true;
-				b.el.classList.add('fresh');
+				if (!tr.carved) b.el.classList.add('fresh');
 			}
 			if (p >= 1) {
 				// a moment of the cut's glint after the edge has passed
 				const after = k - row.at - row.dur;
-				if (after < 0.09) cutEdge(b, r, r[3], 1 - after / 0.09);
+				if (after < 0.09) cutEdge(side, b, r, r[3], 1 - after / 0.09);
 				// a line done below one still being cut is open all the way across
 				if (firstOpen >= 0) pts += `,100% ${r[0].toFixed(1)}px,100% ${r[1].toFixed(1)}px`;
 				continue;
@@ -1098,12 +1494,14 @@ function stepChisel(t) {
 			if (p > 0) {
 				const x = r[2] + (r[3] - r[2]) * ease(p);
 				pts += `,${x.toFixed(1)}px ${r[0].toFixed(1)}px,${x.toFixed(1)}px ${r[1].toFixed(1)}px`;
-				cutEdge(b, r, x, 1);
+				if (cutWin.side >= 0 && cutWin.rows.length < 16) cutWin.rows.push([row.y0, row.y1, b.bx + x]);
+				cutEdge(side, b, r, x, 1);
 				while (row.spat < row.chips.length && p >= row.chips[row.spat]) {
-					flick(0, b.bx + x, b.by + r[0] + Math.random() * (r[1] - r[0]), false);
+					flick(side, b.bx + x, b.by + r[0] + Math.random() * (r[1] - r[0]), false);
 					row.spat++;
 				}
 			} else {
+				if (!firstPending) firstPending = row;
 				pts += `,0px ${r[0].toFixed(1)}px,0px ${r[1].toFixed(1)}px`;
 			}
 		}
@@ -1111,11 +1509,14 @@ function stepChisel(t) {
 			entry.done = true;
 			b.el.style.clipPath = '';
 			b.clip = '';
-			b.el.classList.add('settle');
-			b.el.classList.remove('fresh');
-			setTimeout(() => b.el.classList.remove('settle'), 800);
+			if (!tr.carved) {
+				b.el.classList.add('settle');
+				b.el.classList.remove('fresh');
+				setTimeout(() => b.el.classList.remove('settle'), 800);
+			}
 			continue;
 		}
+		if (tr.carved) continue;
 		const top = entry.rows[firstOpen].r[0];
 		const clip = `polygon(0px 0px,100% 0px,100% ${top.toFixed(1)}px${pts},0px ${entry.rows[entry.rows.length - 1].r[1].toFixed(1)}px)`;
 		if (clip !== b.clip) {
@@ -1123,6 +1524,7 @@ function stepChisel(t) {
 			b.clip = clip;
 		}
 	}
+	if (cutWin.side >= 0) windowFrom(cutWin, firstPending, true);
 	if (k >= tr.end && tr.swapped) {
 		finishChisel();
 		return false;
@@ -1130,11 +1532,11 @@ function stepChisel(t) {
 	return true;
 }
 
-/** The chisel's bright edge, standing at x on a line of a block on side 0. */
-function cutEdge(b, r, x, a) {
+/** The chisel's bright edge, standing at x on a line of a block on side i. */
+function cutEdge(i, b, r, x, a) {
 	const step = grain() * 0.9;
 	for (let y = r[0] + 1; y < r[1] - 1; y += step) {
-		wordsAt(0, b.bx + x, b.by + y, 0.002);
+		wordsAt(i, b.bx + x, b.by + y, 0.002);
 		head(pt[0], pt[1], pt[2], a, 2);
 	}
 }
@@ -1155,13 +1557,25 @@ function finishChisel() {
 	to.el.removeAttribute('aria-hidden');
 	dress.amount = 0;
 	hCount = 0;
+	cutWin.side = -1;
 	tr = null;
 	sizePage();
 	dirty = true;
 }
 
+/** After a page is cut in, its headline has the focus; after the list is, the link that opened it. */
+function focusAfterCut(to) {
+	const d = PAGES.find((x) => x.ins === to);
+	if (d) d.ins.el.querySelector('.headline').focus({ preventScroll: true });
+	else {
+		const back = PAGES.find((x) => x.listIns === to);
+		const a = back && (to.el.querySelector(`[data-open][href="${back.hash}"]`) || to.el.querySelector('[data-open][href]'));
+		if (a) a.focus({ preventScroll: true });
+	}
+}
+
 /** Without the chisel: a plain cross-fade (or an instant change, out of sight). */
-function swapPlain(from, to) {
+function swapPlain(from, to, side) {
 	for (const b of from.blocks) resetBlock(b);
 	for (const b of to.blocks) resetBlock(b);
 	const done = () => {
@@ -1170,16 +1584,13 @@ function swapPlain(from, to) {
 		to.el.hidden = false;
 		to.el.inert = false;
 		to.el.removeAttribute('aria-hidden');
-		if (front === 0) toTopFor(to);
+		if (front === side) toTopFor(to);
 		else sizePage();
 		dirty = true;
 		touch();
-		if (front === 0) {
-			if (to === artIns) artIns.el.querySelector('.headline').focus({ preventScroll: true });
-			else listIns.el.querySelector('[data-open][href]').focus({ preventScroll: true });
-		}
+		if (front === side) focusAfterCut(to);
 	};
-	if (front !== 0 || !lastVis[0]) {
+	if (front !== side || !lastVis[side]) {
 		done();
 		return;
 	}
@@ -1191,40 +1602,240 @@ function swapPlain(from, to) {
 	}, 300);
 }
 
-let pushedArt = false; // this visit made the article's history entry
-function openArticle(push) {
-	if (art) return;
-	art = true;
+let pushedArt = false; // this visit made the page's history entry
+function openPage(d, push) {
+	if (open === d) return;
+	// one page open at a time: another one goes back to its list unseen
+	if (open) {
+		const was = open;
+		open = null;
+		swapPlain(was.ins, was.listIns, was.side);
+	}
+	open = d;
 	if (push) {
-		history.pushState({ art: 1 }, '', ART_HASH);
+		history.pushState({ art: 1 }, '', d.hash);
 		pushedArt = true;
 	}
-	if (front !== 0) turnTo(0);
-	rechisel(listIns, artIns);
-	live.textContent = 'Super Space. Search what you mean.';
+	if (front !== d.side) turnTo(d.side);
+	rechisel(d.listIns, d.ins, d.side);
+	live.textContent = d.ins.el.querySelector('.headline').textContent;
 }
 
-function closeArticle(replace) {
-	if (!art) return;
-	art = false;
+function closePage(replace) {
+	if (!open) return;
+	const d = open;
+	open = null;
 	pushedArt = false;
-	if (replace) history.replaceState({ side: 0 }, '', '#projects');
-	rechisel(artIns, listIns);
-	live.textContent = 'Projects';
+	if (replace) history.replaceState({ side: d.side }, '', `#${SLUGS[d.side]}`);
+	rechisel(d.ins, d.listIns, d.side);
+	live.textContent = SECTIONS[d.side];
 }
 
-/** Back from the article: through history when opening it made an entry, so the browser's Back agrees. */
+/** Back from a page: through history when opening it made an entry, so the browser's Back agrees. */
 function backToList() {
-	// arriving on a link to the article, Back would leave the site: change the page in place
+	// arriving on a link to the page, Back would leave the site: change the page in place
 	if (pushedArt && history.state && history.state.art) history.back();
-	else closeArticle(true);
+	else closePage(true);
 }
 
 addEventListener('popstate', () => {
-	const want = location.hash === ART_HASH;
-	if (want && !art) openArticle(false);
-	else if (!want && art) closeArticle(false);
+	const want = pageFor(location.hash);
+	if (want && want !== open) openPage(want, false);
+	else if (!want && open) closePage(false);
 });
+
+/* ---------------------------------------------------------------- carved or plain */
+
+/*
+ * The words are cut into the stone, or lie on it as plain type; the wooden
+ * sign at the foot of the screen changes which. Cut, the type is still there,
+ * unseen, to select, follow and be read aloud, and the stone draws the
+ * letters. The change runs along the lines in view: cutting goes top down
+ * and left to right, throwing chips; going back to plain type is the same run
+ * backwards, bottom up and right to left, the chips flying back in.
+ */
+let carved = true;
+try {
+	carved = localStorage.getItem('monolith-letters') !== 'plain';
+} catch {}
+const cutNow = [1, 1, 1, 1].map(() => (carved ? 1 : 0)); // each side: are its words cut?
+const sign = $('#sign');
+// a side whose lines are being cut or filled: above the window all is cut,
+// below it none (except past yAll); inside it, each line up to its front
+const cutWin = { side: -1, top: 0, bottom: 0, yAll: Infinity, rows: [] };
+let flip = null;
+const FLIP_GAP = 0.024;
+
+/** The type is hidden where the stone's letters are drawn, and only there. */
+function applyCut() {
+	const ok = masksReady && !!gl && !gl.isContextLost() && !root.classList.contains('no-gl');
+	for (let i = 0; i < 4; i++) faces[i].classList.toggle('cut', ok && cutNow[i] === 1 && !(flip && flip.side === i));
+}
+
+/** The window from the lines being worked (rows in it are [top, bottom, front]); with none, the split where the next begins. */
+function windowFrom(w, next, down) {
+	let top = Infinity;
+	let bottom = -Infinity;
+	for (const r of w.rows) {
+		if (r[0] < top) top = r[0];
+		if (r[1] > bottom) bottom = r[1];
+	}
+	if (!w.rows.length) {
+		// between lines: cutting down, all above the next is done; filling up, all below it
+		top = bottom = next ? (down ? next.y0 : next.y1) : down ? Infinity : -Infinity;
+	}
+	w.top = top;
+	w.bottom = bottom;
+}
+
+/** How far along a band of lines (column px) the letters are cut on the side being worked: -1 none of it, 1e6 all. */
+function cutFront(y0) {
+	const w = cutWin;
+	const y = y0 + 0.5;
+	if (y < w.top) return 1e6;
+	if (y >= w.yAll) return 1e6;
+	if (y >= w.bottom) return -1;
+	for (const r of w.rows) if (y >= r[0] && y < r[1]) return r[2];
+	return -1;
+}
+
+function setLetters(on) {
+	if (on === carved) return;
+	carved = on;
+	try {
+		localStorage.setItem('monolith-letters', on ? 'carved' : 'plain');
+	} catch {}
+	sign.setAttribute('aria-pressed', String(on));
+	sign.title = on ? 'Plain letters' : 'Cut the letters into the stone';
+	if (flip) endFlip();
+	if (tr) finishChisel();
+	for (let i = 0; i < 4; i++) cutNow[i] = on ? 1 : 0;
+	const a = front;
+	if (masksReady && gl && !still && !dragging && lastVis[a] && Math.abs(theta - target) < 0.02) startFlip(a, on);
+	applyCut();
+	touch();
+}
+
+function startFlip(a, on) {
+	const s = shownOn(a);
+	setCamera(camY0 - scrollNow() * uy + camOff, theta);
+	const bottom = vh - bar;
+	const bands = [];
+	for (const b of s.blocks)
+		for (const r of b.rows) bands.push({ b, r, y0: b.by + r[0], y1: 0, x0: b.bx + r[2], x1: b.bx + r[3], front: 0 });
+	bands.sort((p, q) => p.y0 - q.y0);
+	for (let k = 0; k < bands.length; k++) bands[k].y1 = k + 1 < bands.length ? Math.max(bands[k].y0 + 1, bands[k + 1].y0) : bands[k].y0 + (bands[k].r[1] - bands[k].r[0]) + 10;
+	const seen = bands.filter((d) => {
+		wordsAt(a, 0, d.y0);
+		project(pt[0], pt[1], pt[2]);
+		const top = proj[1];
+		wordsAt(a, 0, d.b.by + d.r[1]);
+		project(pt[0], pt[1], pt[2]);
+		return proj[1] > 0 && top < bottom;
+	});
+	if (!seen.length) return;
+	const order = on ? seen : seen.slice().reverse();
+	let at = 0.06;
+	for (const d of order) {
+		d.at = at;
+		d.dur = 0.08 + 0.12 * ((d.x1 - d.x0) / col);
+		d.spat = 0;
+		if (on) d.chips = [0.2 + Math.random() * 0.2, 0.6 + Math.random() * 0.25];
+		else {
+			// the chips that fly back in, each timed to land as the edge passes its place
+			d.chips = [0.15 + Math.random() * 0.3, 0.55 + Math.random() * 0.35].map((p) => {
+				const life = 0.26 + Math.random() * 0.18;
+				return { x: d.x1 - (d.x1 - d.x0) * ease(p), y: d.y0 + Math.random() * (d.r[1] - d.r[0]), at: d.at + d.dur * p - life, life };
+			});
+		}
+		at += FLIP_GAP;
+	}
+	flip = { t0: performance.now() / 1000, side: a, on, s, bands, order, end: at + 0.22 };
+	cutWin.side = a;
+	cutWin.yAll = on ? seen[seen.length - 1].y1 : Infinity;
+	cutWin.rows.length = 0;
+	windowFrom(cutWin, order[0], on);
+}
+
+function stepFlip(t) {
+	const k = t - flip.t0;
+	const { on, side } = flip;
+	hCount = 0;
+	cutWin.rows.length = 0;
+	let next = null;
+	for (const d of flip.order) {
+		if (!on)
+			for (const c of d.chips)
+				if (!c.spun && k >= c.at) {
+					c.spun = true;
+					inbound(side, c.x, c.y, Math.max(0.05, c.life - (k - c.at)));
+				}
+		const p = (k - d.at) / d.dur;
+		if (p >= 1) {
+			const after = k - d.at - d.dur;
+			if (after < 0.08) cutEdge(side, d.b, d.r, (on ? d.x1 : d.x0) - d.b.bx, 1 - after / 0.08);
+			continue;
+		}
+		if (p <= 0) {
+			if (!next) next = d;
+			continue;
+		}
+		const e = ease(p);
+		d.front = on ? d.x0 + (d.x1 - d.x0) * e : d.x1 - (d.x1 - d.x0) * e;
+		if (cutWin.rows.length < 16) cutWin.rows.push([d.y0, d.y1, d.front]);
+		cutEdge(side, d.b, d.r, d.front - d.b.bx, 1);
+		if (on)
+			while (d.spat < d.chips.length && p >= d.chips[d.spat]) {
+				flick(side, d.front, d.y0 + Math.random() * (d.r[1] - d.r[0]), false);
+				d.spat++;
+			}
+	}
+	windowFrom(cutWin, next, on);
+	// the type shows only where the letters are not cut
+	for (const b of flip.s.blocks) if (!b.parked) clipToUncut(b);
+	if (k >= flip.end) {
+		endFlip();
+		return false;
+	}
+	return true;
+}
+
+/** Clips a block's type to where its letters are not cut, band by band. */
+function clipToUncut(b) {
+	const rows = b.rows;
+	let clip = '';
+	if (rows.length) {
+		const vs = rows.map((r) => Math.min(b.w, Math.max(0, cutFront(b.by + r[0]) - b.bx)));
+		if (vs.every((v) => v >= b.w)) clip = 'inset(0 0 100% 0)';
+		else if (vs.some((v) => v > 0)) {
+			let pts = `${f2(b.w)}px 0px,${f2(b.w)}px ${f2(b.h)}px`;
+			for (let j = rows.length - 1; j >= 0; j--) {
+				const top = j === 0 ? 0 : rows[j][0];
+				const bot = j === rows.length - 1 ? b.h : rows[j + 1][0];
+				pts += `,${f2(vs[j])}px ${f2(bot)}px,${f2(vs[j])}px ${f2(top)}px`;
+			}
+			clip = `polygon(${pts})`;
+		}
+	}
+	if (clip !== b.clip) {
+		b.el.style.clipPath = clip;
+		b.clip = clip;
+	}
+}
+const f2 = (v) => v.toFixed(1);
+
+function endFlip() {
+	if (!flip) return;
+	for (const b of flip.s.blocks) {
+		b.el.style.clipPath = '';
+		b.clip = '';
+	}
+	hCount = 0;
+	cutWin.side = -1;
+	flip = null;
+	applyCut();
+	dirty = true;
+}
 
 /* ---------------------------------------------------------------- turning */
 
@@ -1308,7 +1919,7 @@ function settleOn(i) {
 	if (i === shown) return;
 	shown = i;
 	toTop();
-	const hash = i === 0 && art ? ART_HASH : `#${SLUGS[i]}`;
+	const hash = open && open.side === i ? open.hash : `#${SLUGS[i]}`;
 	if (location.hash !== hash) history.replaceState(history.state, '', hash);
 }
 
@@ -1349,7 +1960,9 @@ function frame(now) {
 		lastS = S;
 		moved = true;
 	}
-	const cutting = tr ? stepChisel(t) : false;
+	// a turn or a drag finishes a change of the letters at once
+	if (flip && (dragging || front !== flip.side)) endFlip();
+	const cutting = tr ? stepChisel(t) : flip ? stepFlip(t) : false;
 	const flying = stepParticles(dt);
 	glint = gl ? glintAtTime(t - t00) : 0;
 
@@ -1412,17 +2025,23 @@ nextBtn.addEventListener('click', () => turn(1));
 prevBtn.addEventListener('click', () => turn(-1));
 tabs.forEach((t, i) => t.addEventListener('click', () => turnTo(i)));
 
-// Super Space opens on the stone; its back link and Escape close it
-for (const el of listIns.el.querySelectorAll('[data-open]'))
-	el.addEventListener('click', (e) => {
-		e.preventDefault();
-		openArticle(true);
-	});
-for (const a of artIns.el.querySelectorAll('a.back'))
-	a.addEventListener('click', (e) => {
-		e.preventDefault();
-		backToList();
-	});
+// a page opens on the stone; its back link and Escape close it
+for (const d of PAGES) {
+	for (const el of d.listIns.el.querySelectorAll('[data-open]')) {
+		const a = el.closest('li, .b') && el.closest('li, .b').querySelector('a[data-open][href]');
+		if (a && a.getAttribute('href') !== d.hash) continue;
+		el.addEventListener('click', (e) => {
+			e.preventDefault();
+			openPage(d, true);
+		});
+	}
+	for (const a of d.ins.el.querySelectorAll('a.back'))
+		a.addEventListener('click', (e) => {
+			e.preventDefault();
+			backToList();
+		});
+}
+sign.addEventListener('click', () => setLetters(!carved));
 
 for (const btn of document.querySelectorAll('.copy-btn')) {
 	btn.addEventListener('click', async () => {
@@ -1457,7 +2076,7 @@ for (const btn of document.querySelectorAll('.copy-btn')) {
 document.addEventListener('keydown', (e) => {
 	if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
 	if (e.key === 'Escape') {
-		if (art && front === 0) {
+		if (open && front === open.side) {
 			e.preventDefault();
 			backToList();
 		}
@@ -1638,25 +2257,27 @@ addEventListener('resize', () => {
 {
 	makeMasks();
 	const hash = location.hash;
-	if (history.state && history.state.art && hash !== ART_HASH) history.replaceState(null, '', location.href);
-	art = hash === ART_HASH;
-	if (art) {
-		listIns.el.hidden = true;
-		listIns.el.inert = true;
-		artIns.el.hidden = false;
-		if (!(history.state && history.state.art)) history.replaceState({ art: 1 }, '', ART_HASH);
+	open = pageFor(hash);
+	if (history.state && history.state.art && !open) history.replaceState(null, '', location.href);
+	if (open) {
+		open.listIns.el.hidden = true;
+		open.listIns.el.inert = true;
+		open.ins.el.hidden = false;
+		if (!(history.state && history.state.art)) history.replaceState({ art: 1 }, '', open.hash);
 	}
-	const at = art ? 0 : SLUGS.indexOf(hash.slice(1));
+	sign.setAttribute('aria-pressed', String(carved));
+	sign.title = carved ? 'Plain letters' : 'Cut the letters into the stone';
+	const at = open ? open.side : SLUGS.indexOf(hash.slice(1));
 	if (at > 0) target = theta = -at * Q;
 	front = shown = idx(target);
 	lastW = innerWidth;
 	lastH = innerHeight;
-	layout();
+	layout(true);
 	setFront(front, false);
 	// the embedded face may arrive after the first layout: measure again then
 	if (document.fonts && document.fonts.ready)
 		document.fonts.ready.then(() => {
-			layout();
+			layout(true);
 			touch();
 		});
 	// it turns into place once on arrival, which also says that it turns

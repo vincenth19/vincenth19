@@ -169,6 +169,42 @@ mark { background: none; color: inherit; }
 .qa code { color: var(--ink); overflow-wrap: anywhere; }
 .end { margin-top: 3em; }
 
+
+/* the words cut into the stone: the type stays where it is, unseen, to
+   select, follow and be read aloud; the stone draws the letters */
+.face.cut .b, .face.cut .b * { color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; }
+.face.cut .b .copy-btn { color: var(--ink-2) !important; }
+.face.cut .b .said { color: var(--ink-3) !important; }
+.face.cut a:hover, .face.cut a:hover * { text-decoration-color: rgb(226 236 229 / 0.5) !important; }
+.face.cut .cmd { border-left-color: rgb(167 182 172 / 0.22); }
+.face.cut ::selection { background: rgb(214 228 218 / 0.24); }
+
+/* the wooden sign: carved letters, or plain ones; it turns over to show which */
+.sign {
+	position: fixed; right: 26px; bottom: 0; z-index: 3;
+	width: 132px; height: 94px; padding: 0; margin: 0; border: 0; background: none;
+	cursor: pointer; perspective: 420px; -webkit-tap-highlight-color: transparent;
+	color: var(--ink-2);
+}
+.sign:focus-visible { outline: none; }
+.sign:focus-visible .board { outline: 1px solid var(--ink); outline-offset: 4px; }
+.sign .post { position: absolute; left: 59px; top: 50px; width: 14px; height: 44px; display: block; overflow: visible; }
+.sign .board {
+	position: absolute; left: 0; top: 0; width: 132px; height: 62px; display: block;
+	transform-style: preserve-3d; transform-origin: 66px 31px;
+	transition: transform .8s cubic-bezier(.3, 1.45, .45, 1);
+}
+.sign:hover .board { transform: rotateZ(-2.5deg); }
+.sign[aria-pressed="false"] .board { transform: rotateY(180deg); }
+.sign[aria-pressed="false"]:hover .board { transform: rotateY(180deg) rotateZ(2.5deg); }
+.sign .side { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.sign .side.back { transform: rotateY(180deg); }
+.sign .side svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sign .small, .sign .word { position: relative; text-transform: uppercase; line-height: 1; white-space: nowrap; }
+.sign .small { font-size: 8.5px; letter-spacing: .32em; color: var(--ink-3); margin: 1px 0 6px .32em; }
+.sign .word { font-size: 12px; letter-spacing: .3em; margin-left: .3em; color: var(--ink); }
+.sign .front .word { color: rgb(226 236 229 / 0.9); text-shadow: 1px -1px 0 #000, -1px 1px 0 rgb(214 228 218 / 0.35); }
+
 /* -------------------------------------------------------------- the turning */
 
 .nav { position: fixed; left: var(--side); top: var(--nav-y, 50%); z-index: 3; }
@@ -204,7 +240,7 @@ mark { background: none; color: inherit; }
 .turn svg { display: block; }
 .turn.prev svg { transform: scaleX(-1); }
 
-.hint { position: fixed; right: 10px; bottom: 10px; padding: 2px 6px; background: var(--void); z-index: 3; margin: 0; font-size: 11px; color: rgb(167 182 172 / 0.42); letter-spacing: .02em; pointer-events: none; }
+.hint { position: fixed; right: 176px; bottom: 10px; padding: 2px 6px; background: var(--void); z-index: 3; margin: 0; font-size: 11px; color: rgb(167 182 172 / 0.42); letter-spacing: .02em; pointer-events: none; }
 .hint .touch, .hint .short { display: none; }
 @media (hover: none) and (pointer: coarse) { .hint .mouse { display: none; } .hint .touch { display: inline; } }
 .sample { position: fixed; left: 16px; bottom: 12px; z-index: 3; font-size: 11px; color: rgb(167 182 172 / 0.42); text-decoration: none; letter-spacing: .02em; }
@@ -228,6 +264,9 @@ mark { background: none; color: inherit; }
 	.tab { height: 44px; padding: 0 7px; font-size: 10px; letter-spacing: .15em; }
 	.tab::before { left: 50%; top: auto; bottom: 7px; width: 3px; height: 3px; margin: 0 0 0 -1.5px; }
 	.sample, .hint { bottom: calc(10px + env(safe-area-inset-bottom)); }
+	.hint { right: 10px; }
+	.sign { right: 6px; bottom: calc(var(--bar) + env(safe-area-inset-bottom)); transform: scale(.74); transform-origin: 100% 100%; height: 80px; }
+	.sign .post { height: 30px; }
 	.hint .long { display: none; }
 	.hint .short { display: inline; }
 	.sample { left: 16px; padding: 13px 0; bottom: calc(-3px + env(safe-area-inset-bottom)); }
@@ -247,7 +286,7 @@ mark { background: none; color: inherit; }
 	.copy-btn { padding: 1.2em 0 1.2em 1em; margin: -1.2em 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.tab, .tab::before, .turn, .face a { transition: none !important; }
+	.tab, .tab::before, .turn, .face a, .sign .board { transition: none !important; }
 	.ins { transition: opacity .3s linear; }
 }
 </style>
@@ -460,6 +499,14 @@ mark { background: none; color: inherit; }
 
 <p class="sr-only" id="how">Each side of the stone is one section; scroll to read down it. The left and right arrow keys turn the stone to the next side.</p>
 <p class="hint" aria-hidden="true"><span class="mouse"><span class="long">Scroll to read · drag</span><span class="short">Drag</span> sideways to turn</span><span class="touch">Swipe sideways to turn</span></p>
+<button class="sign" id="sign" type="button" aria-pressed="true">
+	<span class="sr-only">Letters cut into the stone</span>
+	<svg class="post" viewBox="0 0 14 44" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><path d="M1.4 0c.4 14-.5 30 .2 44M12.6 0c-.3 15 .6 29-.1 44" vector-effect="non-scaling-stroke"/><path d="M6.4 4c.5 8-.4 13 .2 21M9.2 18c-.2 7 .3 12 0 18" stroke-width=".7" opacity=".5" vector-effect="non-scaling-stroke"/><path d="M1.4 0h11.2" fill="#070908" stroke="none"/></svg>
+	<span class="board" aria-hidden="true">
+		<span class="side front"><svg viewBox="0 0 132 62" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8C33 5.2 84 6.4 127.4 4.2l.9 46.6C91 53.4 41 52.2 6.1 55.6z" fill="#070908"/><path d="M11 15.5c21-3 41 2.4 63-1.2s38-1.4 47 .6M12 47c20 2.6 46-3.4 70 .2s30 .6 39-2.2" stroke-width=".8" opacity=".6"/><path d="M98.6 30.4c2.3-3.6 9.4-3.4 11 .2-2.1 3.5-8.8 3.4-11-.2z" stroke-width=".8" opacity=".55"/><path d="M66 9.6v.1M66 50.4v.1" stroke-width="2.2"/><path d="M127.4 4.2l2.4 2.4.6 45.8-2.1-1.6" stroke-width=".8" opacity=".7"/></svg><span class="small">Letters</span><span class="word">Carved</span></span>
+		<span class="side back"><svg viewBox="0 0 132 62" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 4.2C48 6.4 99 5.2 127 8l-1.1 47.6C91 52.2 41 53.4 3.7 50.8z" fill="#070908"/><path d="M11 16.1c9-2 25-4.2 47-.6s42-1.8 63 1.2M11 44.8c9 2.8 19 3.8 39 .2s50 2.4 70-.2" stroke-width=".8" opacity=".6"/><path d="M22.4 31.4c2.2-3.6 8.9-3.7 11-.2-1.6 3.6-8.7 3.8-11 .2z" stroke-width=".8" opacity=".55"/><path d="M66 9.6v.1M66 50.4v.1" stroke-width="2.2"/><path d="M4.6 4.2 2.2 6.6l-.6 45.8 2.1-1.6" stroke-width=".8" opacity=".7"/></svg><span class="small">Letters</span><span class="word">Plain</span></span>
+	</span>
+</button>
 <a class="sample" href="./index.html">Sample 1 · Monolith</a>
 <div class="sr-only" id="live" aria-live="polite"></div>
 <!-- bundle -->

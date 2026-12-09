@@ -13,6 +13,10 @@
  * along it, so they hold still as the page scrolls. Each pixel keeps that ink, which face it is on
  * and how lit it is.
  *
+ * The words are cut into the sides the same way: their letters, drawn once
+ * into a mask, are V-cut grooves whose walls tilt toward each letter's edges,
+ * so the wall that faces the light shines and the other is in shadow.
+ *
  * Pass two draws the outlines (the silhouette and every edge between faces,
  * brighter where the light falls) and lays the ink on the dark.
  *
@@ -63,6 +67,15 @@ uniform float uPx;       // CSS px per render px
 uniform float uScroll;   // how far the stone has moved up the screen, whole render px
 uniform float uCell;     // one grain of stipple, render px
 uniform vec3 uInkK;      // how strong: the hatching, the stipple, the grit
+// the words cut into the sides: each inscription's letters, drawn once into
+// layers of a mask at about the screen's own resolution
+uniform highp sampler2DArray uMask;
+uniform vec4 uCol;       // the column of words on a side: where it starts across (U0), column px per stone unit across, its top (y), column px per stone unit down
+uniform vec4 uMaskG;     // mask px per column px, a layer's stride and its overlap (mask px), the column's width (column px)
+uniform vec4 uIns[4];    // each side's words: first layer (-1: none), height (column px), how far cut (0 plain type, 1 cut), how far crumbled
+uniform vec4 uWin;       // the side whose lines are being cut or filled (-1: none), the window of them (top, bottom, column px), and where the crumbling starts (column px)
+uniform vec4 uWinS;      // how cut the words are above that window and below it, how fast the crumbling runs down, and where (column px) all is cut beyond the window
+uniform vec4 uRow[16];   // the lines in the window: top, bottom, and how far along (column px) the chisel has cut
 ${COMMON}
 
 vec3 ray(vec2 fc) {
@@ -155,23 +168,36 @@ float gn3(vec3 p) {
 }
 
 
-// Hand hatching across a.x (in line spacings) and along a.y (CSS px): every
-// line has its own offset, weight, wobble and breaks, and swells and thins
-// along each stroke. dens 0 is no line at all, 1 is a heavy one.
-float hatch(vec2 a, float dens) {
-	if (dens < 0.05) return 0.0;
-	float li = floor(a.x);
+// Hand hatching: upright strokes on the screen's own pixel columns, so every
+// one is sharp, each with its own weight, place and breaks. x is in render px,
+// y along the stone in CSS px (the breaks hold still as you scroll). dens 0 is
+// no line at all, 1 is a heavy one.
+float hatch(float x, float y, float dens) {
+	if (dens < 0.06) return 0.0;
+	float sp = 3.6 / uPx; // the spacing, render px
+	float li = floor(x / sp);
 	float r1 = h2(vec2(li, 3.0));
 	float r2 = h2(vec2(li, 7.0));
 	float r3 = h2(vec2(li, 11.0));
-	float v = a.x + sin(a.y * (0.02 + r1 * 0.03) + r2 * 6.283) * 0.12;
-	float fv = abs(fract(v) - 0.5 - (r1 - 0.5) * 0.3);
-	float seg = 14.0 + r2 * 40.0;
-	float sf = (a.y + r3 * 97.0) / seg;
-	float gap = step(h2(vec2(li, floor(sf) + 517.0)), 0.2 + (1.0 - dens) * 0.5);
-	float w = dens * (0.18 + r3 * 0.22) * (0.35 + 0.65 * sin(3.1416 * fract(sf)));
-	float fw = uPx / 3.6; // a.x is screen x in line spacings: its change per pixel
-	return (1.0 - gap) * clamp((w - fv) / fw + 0.5, 0.0, 1.0);
+	float x0 = floor(li * sp + r1 * 1.6);
+	// its weight, in whole pixels: from about half a CSS px to a px and a half
+	float w = max(1.0, floor((0.45 + dens * (0.55 + 0.6 * r3)) / uPx + 0.35));
+	float seg = 34.0 + r2 * 96.0;
+	float sf = (y + r3 * 197.0) / seg;
+	float gap = step(h2(vec2(li, floor(sf) + 517.0)), 0.1 + (1.0 - dens) * 0.6);
+	// a stroke thins at its ends
+	float fe = fract(sf);
+	if (min(fe, 1.0 - fe) * seg < 5.0) w = max(1.0, w - 1.0);
+	float px = floor(x);
+	return (1.0 - gap) * step(x0, px) * step(px, x0 + w - 0.5);
+}
+
+// How much of the letters there is at a point of the column (column px), on
+// the inscription whose mask starts at layer base.
+float maskAt(vec2 mp, float base) {
+	float layer = floor(mp.y / uMaskG.y);
+	vec2 ts = vec2(textureSize(uMask, 0).xy);
+	return texture(uMask, vec3(mp.x / ts.x, (mp.y - layer * uMaskG.y + uMaskG.z) / ts.y, base + layer)).r;
 }
 
 void main() {
@@ -216,13 +242,59 @@ void main() {
 		// a fresh break: paler than the weathered skin
 		ink = step(grain, tone * 0.9 + 0.08) * uInkK.y;
 	} else {
-		// a side: hatched where it is lit, only its grit where it is not
-		// across in screen px (a side seen edge-on does not moire), along the stone (it holds still as you scroll)
-		ink = hatch(vec2(fc.x * uPx / 3.6, p.y / uCssU), smoothstep(0.15, 0.95, tone + rel * 1.5)) * uInkK.x;
-		float grit = smoothstep(0.05, 0.16, rel) * 0.4;
+		// a side: hatched where it is lit, only its grit where it is not,
+		// across in screen px (a side seen edge-on does not moire), along the
+		// stone (it holds still as you scroll)
+		ink = hatch(fc.x, p.y / uCssU, smoothstep(0.15, 0.95, tone + rel * 1.5)) * uInkK.x;
+		// where the words are, the face was dressed smooth before they were cut
+		vec2 cp = vec2((n.z * p.x - n.x * p.z - uCol.x) * uCol.y, (uCol.z - p.y) * uCol.w);
+		vec4 ins = uIns[f];
+		float hgt = ins.x >= 0.0 ? ins.y : 0.0;
+		vec2 dq = max(vec2(-18.0) - cp, cp - vec2(uMaskG.w + 18.0, hgt + 30.0));
+		float panel = 1.0 - smoothstep(0.0, 26.0, max(dq.x, dq.y));
+		float grit = smoothstep(0.05, 0.16, rel) * 0.4 * (1.0 - 0.8 * panel);
 		// a band just dressed smooth, after its words were cut away
 		if (uDress.w > 0.0 && f == int(uDress.x + 0.5) && p.y < uDress.y && p.y > uDress.z) grit *= 1.0 - 0.85 * uDress.w;
 		ink = max(ink, step(grain, grit) * uInkK.z);
+
+		// the letters, as far as they are cut here
+		if (ins.x >= 0.0 && cp.x > -3.0 && cp.x < uMaskG.w + 3.0 && cp.y > -3.0 && cp.y < hgt + 3.0) {
+			float cut = ins.z;
+			if (uWin.x > -0.5 && int(uWin.x + 0.5) == f) {
+				cut = cp.y < uWin.y ? uWinS.x : cp.y >= uWinS.w ? 1.0 : uWinS.y;
+				if (cp.y >= uWin.y && cp.y < uWin.z)
+					for (int k = 0; k < 16; k++) {
+						vec4 r = uRow[k];
+						if (r.y <= r.x) break;
+						if (cp.y >= r.x && cp.y < r.y) {
+							cut = cp.x < r.z ? 1.0 : 0.0;
+							break;
+						}
+					}
+			}
+			// crumbling away: grains go at random, the top first
+			if (ins.w > 0.0) {
+				float cr = clamp(ins.w * 1.6 - (cp.y - uWin.w) * uWinS.z, 0.0, 1.0);
+				if (h2(floor(cp * 1.5) + 31.0) < cr) cut = 0.0;
+			}
+			if (cut > 0.0) {
+				vec2 mp = cp * uMaskG.x;
+				float m = maskAt(mp, ins.x);
+				float mx1 = maskAt(mp + vec2(1.0, 0.0), ins.x);
+				float mx0 = maskAt(mp - vec2(1.0, 0.0), ins.x);
+				float my1 = maskAt(mp + vec2(0.0, 1.0), ins.x);
+				float my0 = maskAt(mp - vec2(0.0, 1.0), ins.x);
+				float near = max(m, max(max(mx0, mx1), max(my0, my1)));
+				if (near > 0.0) {
+					// a V cut: its walls tilt toward the letter's edges, and catch the light or do not
+					vec2 g = vec2(mx1 - mx0, my1 - my0) * 0.5;
+					vec3 nw = normalize(n + 1.7 * (g.x * tg - g.y * bt));
+					float lit = smoothstep(0.0, 0.42, dot(nw, uL) - tone * 0.6);
+					float a = clamp(m * 1.25, 0.0, 1.0) * cut;
+					ink = mix(ink, 0.3 + 0.75 * lit, a);
+				}
+			}
+		}
 	}
 	outG = vec4(ink, float(f + 1) / 31.0, tone, 1.0);
 }`;
@@ -315,5 +387,5 @@ out vec4 outColor;
 ${COMMON}
 void main() {
 	if (vA <= h2(gl_FragCoord.xy + float(vK) * 4099.0)) discard;
-	outColor = vec4(vK == 0 ? uInk : vK == 1 ? uInk * 0.62 : uSpark, 1.0);
+	outColor = vec4(vK == 1 ? uInk * 0.62 : vK == 2 ? uSpark : uInk, 1.0);
 }`;
