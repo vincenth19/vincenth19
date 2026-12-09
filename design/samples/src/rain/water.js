@@ -25,6 +25,7 @@ export function createWater() {
 	const fade = new Float32Array(CAP); // 1 normally, falls to 0 as it dries
 	const seed = new Float32Array(CAP);
 	const travel = new Float32Array(CAP);
+	const dist = new Float32Array(CAP);
 	const dropAt = new Float32Array(CAP);
 	const lastX = new Float32Array(CAP);
 	const lastY = new Float32Array(CAP);
@@ -99,6 +100,7 @@ export function createWater() {
 		fade[i] = 1;
 		seed[i] = rand();
 		travel[i] = 0;
+		dist[i] = 0;
 		dropAt[i] = 6 + rand() * 14;
 		lastX[i] = px;
 		lastY[i] = py;
@@ -240,17 +242,20 @@ export function createWater() {
 			vy[i] += (target - vy[i]) * Math.min(1, dt * 2.5);
 			const dy = vy[i] * dt;
 			y[i] += dy;
-			x[i] += Math.sin(t * 0.8 + seed[i] * 40) * dt * 1.6;
+			// rivulets wander a little as they go, by distance, not time
+			dist[i] += dy;
+			const d = dist[i];
+			x[i] += dy * (0.24 * Math.sin(d * 0.085 + seed[i] * 40) + 0.12 * Math.sin(d * 0.21 + seed[i] * 13));
 			travel[i] += dy;
 			const tyy = y[i] - r[i] * 0.5;
 			if (tyy - lastY[i] > 3) trail(i, x[i], tyy);
 			if (travel[i] > dropAt[i]) {
 				travel[i] = 0;
-				dropAt[i] = 7 + rand() * 16;
-				const rt = r[i] * (0.2 + rand() * 0.16);
+				dropAt[i] = 10 + rand() * 26;
+				const rt = r[i] * (0.16 + rand() * 0.16);
 				const v = r[i] ** 3 - rt ** 3;
 				r[i] = Math.cbrt(Math.max(v, 0.1));
-				add(x[i] + (rand() - 0.5) * r[i] * 0.6, y[i] - r[i] * 1.4, rt, 1);
+				add(x[i] + (rand() - 0.5) * r[i] * 1.2, y[i] - r[i] * (1.3 + rand() * 0.8), rt, 1);
 			}
 			// sweep up what it touches
 			for (let j = 0; j < CAP; j++) {

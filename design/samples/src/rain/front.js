@@ -286,6 +286,7 @@ export function createFront(canvas) {
 			gl.useProgram(rain.p);
 			const u = rain.u;
 			light(u, L);
+			gl.uniform1f(u.uR0, L.rainR0);
 			gl.uniform1f(u.uTime, f.time);
 			gl.uniform1f(u.uSlant, f.slant);
 			gl.uniform2f(u.uView, f.vw, f.vh);

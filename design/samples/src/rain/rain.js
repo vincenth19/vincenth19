@@ -66,7 +66,8 @@ void main() {
 	vec3 H = vec3(aA.x + uSlant * (hc - aB.x), hc, aA.y);
 	vec3 T = vec3(aA.x + uSlant * (tc - aB.x), tc, aA.y);
 	vec3 M = 0.5 * (H + T);
-	streak(T, H, alive, uGain * (lampAt(M) + uAmbient), aA.y);
+	float own = 0.3 + 0.7 * pow(aB.w, 0.8);
+	streak(T, H, alive, uGain * own * (lampAt(M) + uAmbient), aA.y);
 }
 `;
 
@@ -133,7 +134,7 @@ export function makeRain(g) {
 	const r = rng(19);
 	const { vw, vh, P, ex, ey, left, top, W, D, phone } = g;
 	const speed = phone ? 900 : 1150;
-	const exposure = 1 / 42;
+	const exposure = 1 / 34;
 	const counts = phone ? { back: 230, top: 9, front: 7 } : { back: 380, top: 16, front: 10 };
 	const back = new Float32Array(counts.back * 8);
 	const tops = new Float32Array(counts.top * 8);

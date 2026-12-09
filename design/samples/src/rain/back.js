@@ -92,7 +92,7 @@ void main() {
 	float aFilm = mix(0.09, 0.16, top);
 	float aStone = mix(uFaceRough, uFaceRough * 1.2, big);
 	float spec = (ggx(NdH, aFilm) * 0.55 + ggx(NdH, aStone) * 0.45) * Fh / (4.0 * NdV + 0.15);
-	vec3 albedo = vec3(0.016, 0.0165, 0.0175) * (0.85 + 0.3 * fine) * (0.9 + 0.2 * big);
+	vec3 albedo = vec3(0.012, 0.0125, 0.0135) * (0.85 + 0.3 * fine) * (0.9 + 0.2 * big);
 	vec3 col = uLampCol * E * NdL * (albedo / PI * 3.0 + spec);
 
 	// the glow of the lamp in the haze, reflected by the wet surface
@@ -103,7 +103,7 @@ void main() {
 	// wet air between the eye and the stone
 	vec3 ev = vW - uEye;
 	float dv = length(ev);
-	col += uLampCol * uHaze * inscatter(uEye, ev / dv, dv);
+	col += uLampCol * (uHaze * 0.35) * inscatter(uEye, ev / dv, dv);
 
 	col = toSrgb(col);
 	col += (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -262,6 +262,7 @@ export function createBack(canvas) {
 
 	function streakUniforms(u, f, L) {
 		light(u, L);
+		gl.uniform1f(u.uR0, L.rainR0);
 		gl.uniform1f(u.uTime, f.time);
 		gl.uniform1f(u.uSlant, f.slant);
 		gl.uniform2f(u.uView, f.vw, f.vh);

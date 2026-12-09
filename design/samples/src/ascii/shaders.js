@@ -52,6 +52,7 @@ uniform vec3 uT;          // the part's centre, world
 uniform vec3 uL;          // the key light, world, towards the light
 uniform int uKind;        // 0 a drawer, 1 a sheet
 uniform vec3 uSize;       // half extents
+uniform float uOut;       // how far a drawer's tray is pulled out, world units
 uniform float uR;         // bounding sphere radius
 uniform float uBright;    // 0..1: the shading resolving as the part settles
 uniform float uAccent;    // 0..1: lit in the accent (the open drawer)
@@ -71,9 +72,18 @@ float sdBox(vec3 p, vec3 b, float r) {
 	return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
 }
 
-// A drawer: a plain block, its edges barely eased.
+// A drawer: a sleeve, open at the front, and a tray in it, open at the top.
+// Shut, the tray's front sits a little back in the sleeve's frame; pulled, the
+// tray slides out towards you (uOut) and you can see into it.
 float drawer(vec3 p) {
-	return sdBox(p, uSize, 0.01);
+	vec3 s = uSize;
+	float t = 0.05;
+	float sleeve = max(sdBox(p, s, 0.008), -sdBox(p - vec3(0.0, 0.0, t), s - vec3(t, t, 0.0), 0.0));
+	vec3 ts = vec3(s.x - t - 0.012, s.y - t - 0.012, s.z - t * 0.5 - 0.02);
+	vec3 q = p - vec3(0.0, 0.0, t * 0.5 - 0.02 + uOut);
+	float tray = sdBox(q, ts, 0.006);
+	float cav = sdBox(q - vec3(0.0, t, 0.0), vec3(ts.x - t * 0.8, ts.y, ts.z - t * 0.8), 0.0);
+	return min(sleeve, max(tray, -cav));
 }
 
 float sdArc(vec2 p, vec2 sc, float ra) {

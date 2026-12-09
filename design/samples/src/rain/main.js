@@ -135,9 +135,10 @@ const L = {
 	lamp: new Float32Array(3),
 	spotDir: new Float32Array(3),
 	spotCos: new Float32Array(2),
-	color: new Float32Array([1.0, 0.86, 0.68]),
-	r0: 500,
-	haze: 0.02,
+	color: new Float32Array([7.0, 6.3, 5.4]),
+	r0: 600,
+	rainR0: 380,
+	haze: 0.0008,
 };
 
 const f = {
@@ -147,17 +148,17 @@ const f = {
 	vh: 0,
 	aperture: 7,
 	apertureNear: 9,
-	rainGain: 0.5,
-	nearGain: 0.45,
-	rainAmbient: 0.03,
+	rainGain: 0.05,
+	nearGain: 0.045,
+	rainAmbient: 0.004,
 	faceRough: 0.42,
 	grav: 5200,
 	model: new Float32Array(16),
 	proj: new Float32Array(16),
 	beadSpec: 3,
 	beadDark: 0.6,
-	caustic: 0.35,
-	trailSpec: 2,
+	caustic: 0.06,
+	trailSpec: 0.5,
 	trailDark: 0.16,
 };
 
@@ -201,16 +202,17 @@ function layout() {
 	// the lamp: high, up and to the left, in front of the slab, aimed down at it
 	const lx = left + W * (phone ? 0.16 : 0.1);
 	const ly = top - (phone ? 330 : 470);
-	const lz = phone ? 200 : 280;
+	const lz = phone ? 110 : 150;
 	L.lamp.set([lx, ly, lz]);
 	const tx = left + W * 0.5 - lx;
 	const ty = top + Math.min(H, 700) * 0.42 - ly;
 	const tz = -40 - lz;
 	const tl = Math.hypot(tx, ty, tz);
 	L.spotDir.set([tx / tl, ty / tl, tz / tl]);
-	L.spotCos[0] = Math.cos((64 * Math.PI) / 180);
-	L.spotCos[1] = Math.cos((20 * Math.PI) / 180);
-	L.r0 = phone ? 420 : 560;
+	L.spotCos[0] = Math.cos((50 * Math.PI) / 180);
+	L.spotCos[1] = Math.cos((14 * Math.PI) / 180);
+	L.r0 = phone ? 480 : 650;
+	L.rainR0 = phone ? 300 : 400;
 
 	face.style.width = `${W}px`;
 	face.style.height = `${H}px`;
@@ -245,10 +247,10 @@ function layout() {
 		W,
 		H,
 		rMin: phone ? 0.75 : 0.8,
-		rMax: phone ? 2.2 : 2.6,
-		rRun: phone ? 3.5 : 3.9,
-		rStop: phone ? 1.9 : 2.1,
-		rLip: phone ? 3.9 : 4.4,
+		rMax: phone ? 2.6 : 3.2,
+		rRun: phone ? 3.9 : 4.6,
+		rStop: phone ? 2.1 : 2.4,
+		rLip: phone ? 4.4 : 5.2,
 		spawn: phone ? 1.1 : 2.0,
 		maxRest: phone ? 55 : 105,
 		vMax: phone ? 38 : 46,

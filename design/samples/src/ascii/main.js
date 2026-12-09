@@ -25,15 +25,16 @@ const D = 9; // the camera's distance from a part, world units
 const MARGIN = 0.4; // the canvas reaches this many windows above and below
 const RISE = 0.34; // how far a part rises as it settles, world units
 const SETTLE_TURN = 0.6; // and how far it turns
-const PULL = 0.62; // how far an open drawer comes towards you
+const PULL = 0.22; // how far an open drawer comes towards you
+const OUT = 1.15; // and how far its tray slides out, as a share of its depth
 const YAW = -0.24; // the turn every part rests at
 const ELEV = 0.5; // the camera's height, as an angle, for a part mid-screen
 
 // half extents (for the sheet, y is its curl's radius) and how big the shape
 // is on screen at rest, in world units, for fitting it to the slot
 const SHAPES = {
-	drawer: { kind: 0, size: [0.86, 0.26, 0.42], spanW: 2.0, spanH: 0.86 },
-	plaque: { kind: 0, size: [0.86, 0.16, 0.42], spanW: 1.95, spanH: 0.7 },
+	drawer: { kind: 0, size: [0.86, 0.27, 0.46], spanW: 2.0, spanH: 0.86 },
+	plaque: { kind: 0, size: [0.86, 0.18, 0.42], spanW: 1.95, spanH: 0.7 },
 	sheet: { kind: 1, size: [0.74, 0.2, 0.6], spanW: 1.85, spanH: 0.86 },
 };
 
@@ -49,7 +50,7 @@ const items = [...document.querySelectorAll('.item')].map((li, i) => {
 		kind: shape.kind,
 		shape,
 		size: Float32Array.from(s),
-		r: Math.hypot(s[0], s[1] * (shape.kind === 1 ? 2.2 : 1), s[2]) + 0.06,
+		r: Math.hypot(s[0], s[1] * (shape.kind === 1 ? 2.2 : 1), s[2] * (shape.kind === 0 ? 1 + OUT : 1)) + 0.06,
 		// each part rests a little differently, as if set down by hand
 		twist: [0.05, -0.04, 0.02, -0.03, 0.04, -0.05, 0.03, -0.02, 0.05][i % 9],
 		x: 0,
@@ -108,7 +109,7 @@ const v = {
 	obj: new Float32Array(9),
 	tx: 0, ty: 0, tz: 0,
 	lx: 0, ly: 0, lz: 0,
-	kind: 0, size: null, r: 1,
+	kind: 0, size: null, r: 1, out: 0,
 	bright: 1, accent: 0, gamma: 1, gx: 0, gy: 0,
 	bx0: 0, by0: 0, bx1: 0, by1: 0,
 };
@@ -377,9 +378,11 @@ function draw(sy, vh) {
 		// the camera rises for a part low on the screen, as your eye would
 		const onScreen = (it.y + it.h / 2 - sy) / vh;
 		let elev = still ? ELEV : ELEV + 0.26 * clamp(onScreen - 0.42, -0.55, 0.6);
-		elev += (0.14 - elev) * Math.min(1, lift);
-		const yaw = (YAW + it.twist + (1 - e) * SETTLE_TURN) * (1 - Math.min(1, lift));
-		const tilt = -0.32 * Math.min(1, lift);
+		const lf = Math.min(1, lift);
+		elev += (0.42 - elev) * lf;
+		const yaw = (YAW + it.twist + (1 - e) * SETTLE_TURN) * (1 - lf);
+		// the sheet lifts to face you; a drawer stays level
+		const tilt = it.kind === 1 ? -0.5 * lf : 0;
 		const cyw = Math.cos(yaw);
 		const syw = Math.sin(yaw);
 		const cp = Math.cos(tilt);
@@ -399,6 +402,7 @@ function draw(sy, vh) {
 		v.kind = it.kind;
 		v.size = it.size;
 		v.r = it.r;
+		v.out = it.kind === 0 ? lift * OUT * it.size[2] : 0;
 
 		// the light leans towards the pointer, seen from this part
 		let lx = -0.3;
@@ -420,7 +424,7 @@ function draw(sy, vh) {
 
 		// its box: the bounding sphere, projected generously
 		const rPx = (it.r * focal) / (D - it.r - PULL) + 2 * geo.cw;
-		const cyPx = v.cy + v.ty * pxu * dpr - 0.15 * pxu * dpr;
+		const cyPx = v.cy + v.ty * pxu * dpr - 0.1 * pxu * dpr;
 		v.bx0 = v.cx - rPx;
 		v.bx1 = v.cx + rPx;
 		v.by0 = cyPx - rPx;
