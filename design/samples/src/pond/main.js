@@ -308,7 +308,7 @@ function pond() {
 		alpha = Math.PI / 2 - cam.th;
 
 		// measure the HTML once: the cards at the width they open to, the labels, the name
-		const cw = portrait ? Math.min(W - 32, 440) : Math.min(380, W - 64);
+		const cw = portrait ? Math.min(W - 40, 440) : Math.min(380, W - 64);
 		for (const s of stones) {
 			s.card.style.width = cw + 'px';
 			s.card.style.height = 'auto';
@@ -322,7 +322,10 @@ function pond() {
 		const idH = idEl.offsetHeight;
 
 		// the name rests on the far water, top left, as plain flat type
-		const [ix, iy] = spec.id;
+		const [ix0, iy] = spec.id;
+		// on a phone the name lines up with the left edge of the lifted stone (its
+		// walls sit a bevel behind the face, so they show a little inside the card box)
+		const ix = portrait ? W / 2 - cw / 2 / (1 + (0.06 * cw) / cam.F) : ix0;
 		idEl.style.transform = 'translate(' + Math.round(ix) + 'px,' + Math.round(iy) + 'px)';
 		idBottom = iy + idH;
 		idRect = [ix, iy, ix + idW, idBottom];
@@ -539,8 +542,10 @@ function pond() {
 		buttons[i].setAttribute('aria-expanded', 'true');
 		s.card.classList.add('on');
 		s.card.scrollTop = 0;
-		drop(s.fx, s.fz, sim.cell * 2.2, 0.7);
-		impulse(s.fx, s.fz, 0.35);
+		if (!still) {
+			drop(s.fx, s.fz, sim.cell * 2.2, 0.5);
+			impulse(s.fx, s.fz, 0.3);
+		}
 		if (still) {
 			s.p = 1;
 			frame(performance.now());
@@ -744,17 +749,17 @@ function pond() {
 				if (s.target === 1) s.p = Math.min(1, s.p + dt / 1.15);
 				else s.p = Math.max(0, s.p - dt / 0.95);
 				// drips fall from a stone as it leaves the water; a splash when it comes back
-				if (s.target === 1 && s.drips < 3 && s.p > 0.16 + s.drips * 0.14) {
+				if (s.target === 1 && s.drips < 2 && s.p > 0.18 + s.drips * 0.18) {
 					drop(s.pos[0] + (Math.random() - 0.5) * s.w * 0.6, s.pos[2] + (Math.random() - 0.2) * s.d * 0.4, sim.cell * 1.3, 0.45);
 					s.drips++;
 				}
 				if (s.target === 0 && !s.landed && s.p < 0.06) {
 					s.landed = true;
-					drop(s.fx, s.fz, sim.cell * 2.4, 0.8);
-					impulse(s.fx, s.fz, 0.45);
+					drop(s.fx, s.fz, sim.cell * 2.4, 0.6);
+					impulse(s.fx, s.fz, 0.4);
 				}
 			}
-			pose(s, t);
+			pose(s, still ? 0 : t);
 		}
 		let lifted = 0;
 		for (const s of stones) lifted = Math.max(lifted, s.p);
@@ -926,15 +931,13 @@ function pond() {
 	}
 
 	function stillPond() {
-		// a few rings frozen mid-spread, so the still pond is not a blank sheet
+		// one faint ring frozen mid-spread in the near water, so the still pond is
+		// not a blank sheet; cleared first so a resize does not stack them up
 		if (!sim.on) return;
-		const pts = [[0.24, 0.84], [0.9, 0.42]];
-		for (const [fx, fy] of pts) {
-			ground(fx * W, fy * H, tmp);
-			drop(tmp[0], tmp[2], sim.cell * 1.6, 0.45);
-		}
-		simStep();
-		for (let i = 0; i < 48; i++) simStep();
+		makeSim(sim.w, sim.h);
+		ground(0.24 * W, 0.86 * H, tmp);
+		drop(tmp[0], tmp[2], sim.cell * 1.6, 0.35);
+		for (let i = 0; i < 49; i++) simStep();
 	}
 
 	layout();

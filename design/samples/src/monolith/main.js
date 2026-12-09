@@ -22,8 +22,8 @@ const SLUGS = ['projects', 'writing', 'resume', 'contact'];
  * CSS px, so text is laid out at about the size it is shown.
  */
 const SHAPES = {
-	wide: { W: 0.5, H: 1.32, P: 0.27, tw: 0.43, tb: 0.1, tt: 0.085, rest: -0.29, dist: 8.5, eye: 0.5, design: [270, 440], mag: 1 },
-	tall: { W: 0.5, H: 1.78, P: 0.27, tw: 0.445, tb: 0.085, tt: 0.07, rest: -0.22, dist: 9, eye: 0.45, design: [240, 330], mag: 1.02 },
+	wide: { W: 0.5, H: 1.32, P: 0.27, tw: 0.43, tb: 0.1, tt: 0.085, rest: -0.29, dist: 8.5, eye: -0.32, design: [270, 440], mag: 1 },
+	tall: { W: 0.5, H: 1.78, P: 0.27, tw: 0.445, tb: 0.085, tt: 0.07, rest: -0.22, dist: 9, eye: -0.4, design: [240, 330], mag: 1.02 },
 };
 
 const $ = (s) => document.querySelector(s);
@@ -376,7 +376,8 @@ function layout() {
 	// a solid), between the black bars that come in with it, near enough that
 	// its words are a comfortable size to read; if the tablet is then taller
 	// than the screen, the camera moves down it as you scroll
-	const bar = phone ? 52 : vh < 560 ? 36 : 48;
+	// a whole number of render pixels, so the bars meet the stone on a pixel edge
+	const bar = Math.round((phone ? 52 : vh < 560 ? 36 : 48) / pxCss) * pxCss;
 	root.style.setProperty('--bar', `${bar}px`);
 	const zbox = phone
 		? { l: 10, r: vw - 10, t: bar + 8, b: vh - bar - 8 }
@@ -450,7 +451,7 @@ function layout() {
  * short screen, or a large default font). Nothing on the stone scrolls.
  */
 function fit() {
-	let fs = phone ? 12.5 : 13;
+	let fs = phone ? 12.5 : 14;
 	for (let pass = 0; pass < 4; pass++) {
 		root.style.setProperty('--fs', `${fs}px`);
 		let worst = 1;

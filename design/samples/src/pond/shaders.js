@@ -219,7 +219,9 @@ float shadeStone(int i, vec3 lp, vec3 rd) {
 	float lifted = lift * face;
 	L = mix(L, 0.2235, lifted);
 	gEdge = step(0.35, bevel) * step(0.16, L);
-	gFlat = step(0.6, lifted);
+	// only once it is fully up: while it moves its tone changes, and an undithered
+	// face would band into a hard contour
+	gFlat = step(0.97, lifted);
 	return max(L, 0.0);
 }
 

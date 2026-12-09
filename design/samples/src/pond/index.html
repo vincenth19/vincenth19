@@ -12,7 +12,7 @@
 	--bg: #05080b;
 	--ink: #c9d9dd;
 	--dim: #7e98a1;
-	--faint: #4f6873;
+	--faint: #6a8590; /* 4.5:1 on the stone's face */
 	--line: rgb(201 217 221 / 0.12);
 	--font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
@@ -102,6 +102,8 @@ main { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
 .x:focus { outline: none; }
 .x:focus-visible { outline: 1px solid rgb(201 217 221 / 0.55); }
 .x svg { width: 12px; height: 12px; }
+/* a finger needs a bigger target; the cross stays where it was */
+@media (pointer: coarse) { .x { width: 40px; height: 40px; margin: -6px -6px -6px 0; } }
 
 .card ul, .card ol { list-style: none; margin: 0; padding: 0; }
 .card h3 { margin: 0; font-size: 14px; font-weight: 500; line-height: 1.35; }

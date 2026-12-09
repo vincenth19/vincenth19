@@ -163,7 +163,7 @@ void main() {
 			lum = (ndl * 0.8 + sheen * 1.5 * step(0.0, dot(n, L))) * light * rise + sky;
 		}
 		vec3 dg = p - uGlint.xyz;
-		lum += uGlint.w * 1.5 * exp(-dot(dg, dg) * 85.0);
+		lum += uGlint.w * 1.2 * exp(-dot(dg, dg) * 320.0);
 
 		int l = idAt(fc + vec2(-1.0, 0.0));
 		int r = idAt(fc + vec2(1.0, 0.0));
