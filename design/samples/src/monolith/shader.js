@@ -1,17 +1,23 @@
 /**
- * The stone, in one full-screen pass at low resolution. Every pixel casts a
- * ray at the monolith: a convex solid of four upright sides (with no foot: it
- * runs down for ever) and a pyramid cap whose point is a little off-true. Each
- * of its twelve edges is chipped: a chamfer plane whose depth is a jagged
- * profile along the edge, so the outline and the corners are worn and broken.
- * What the ray hits is lit by one low lamp, given weathering (clouds, milky
- * veins, rain streaks and pits) and a faint glow at the thin edges, as jade
- * has, then put through an 8 x 8 ordered dither into four jade tones. The
- * dither pattern rides with the stone as the page scrolls, so the surface does
- * not shimmer under it.
+ * The stone, drawn as an ink drawing of a lit solid, in two passes.
  *
- * Everything is in the stone's own frame, so the camera and lamp are turned
- * instead of the stone.
+ * Pass one casts a ray at the monolith for every screen pixel: a convex solid
+ * of four upright sides (with no foot: it runs down for ever) and a pyramid
+ * cap whose point is a little off-true. Each of its twelve edges is chipped: a
+ * chamfer plane whose depth is a jagged profile along the edge, so the outline
+ * and the corners are worn and broken. One light, high up and to the right,
+ * shades what the ray hits, and the shading becomes ink: the cap is stippled,
+ * a lit side is hatched by hand (each line its own weight, wobble and breaks),
+ * and a side in shadow shows only the grit that catches the raking light. The
+ * stipple and grit are placed on the stone itself, and the hatching runs along
+ * it, so they hold still as the page scrolls. Each pixel keeps that ink, which face it is on
+ * and how lit it is.
+ *
+ * Pass two draws the outlines (the silhouette and every edge between faces,
+ * brighter where the light falls) and lays the ink on the dark.
+ *
+ * Everything is in the stone's own frame, so the camera and light are turned
+ * instead of the stone. Noise is hashed, never tiled, so nothing repeats.
  */
 
 export const VERT = `#version 300 es
@@ -36,23 +42,12 @@ float h3(vec3 i) {
 	uvec3 u = uvec3(ivec3(i) + 262144);
 	return float(hashu(u.x ^ hashu(u.y ^ hashu(u.z + 0x9e3779b9u)))) * (1.0 / 4294967295.0);
 }
-float bayer2(vec2 a) {
-	a = floor(a);
-	return fract(a.x * 0.5 + a.y * a.y * 0.75);
-}
-// 8 x 8 ordered dither: the finest 2 x 2 step weighs most. Wrapped into one
-// tile first: far down a long side the offset runs to thousands of pixels,
-// and squaring that in bayer2 would lose the pattern to float precision.
-float bayer8(vec2 a) {
-	a = mod(floor(a), 8.0);
-	return bayer2(0.25 * a) * 0.0625 + bayer2(0.5 * a) * 0.25 + bayer2(a);
-}
 `;
 
-export const frag = (P) => `#version 300 es
+export const gfrag = (P) => `#version 300 es
 precision highp float;
 precision highp int;
-out vec4 outColor;
+out vec4 outG;
 
 uniform vec2 uPP;        // the principal point, render px (y up)
 uniform float uFocal;    // render px
@@ -60,13 +55,12 @@ uniform float uSkew;     // shears the image so the stone stands upright
 uniform vec3 uCam, uRight, uUp, uFwd;
 uniform vec4 uPl[20];    // 4 sides, 4 roof planes, then 12 edge chamfers (normal, offset)
 uniform vec4 uEdge[12];  // each edge: the axis its profile runs along, and a seed
-uniform vec3 uL;         // toward the lamp
-uniform float uDitherY;  // how far the stone has moved up the screen, render px
-uniform vec3 uVoid, uJ0, uJ1, uJ2, uJ3;
+uniform vec3 uL;         // toward the light
 uniform vec4 uGlint;     // where the light catches the cap, and how much
-uniform vec3 uStar;      // the same point on screen (render px), and how much
-uniform float uStarLen;
 uniform vec4 uDress;     // a band of a side just dressed smooth: side, top, bottom, amount
+uniform float uCssU;     // stone units per CSS px, across the face where you read
+uniform float uPx;       // CSS px per render px
+uniform vec3 uInkK;      // how strong: the hatching, the stipple, the grit
 ${COMMON}
 
 vec3 ray(vec2 fc) {
@@ -124,7 +118,7 @@ float hitStone(vec3 ro, vec3 rd, out int face) {
 	for (int k = 0; k < 12; k++) {
 		vec4 pl = uPl[8 + k];
 		if (pl.w - dot(pl.xyz, p) > 0.07) continue;
-		float amp = k < 4 ? 0.022 : k < 8 ? 0.02 : 0.014;
+		float amp = k < 4 ? 0.022 : k < 8 ? 0.02 : 0.015;
 		float off = pl.w - chip(dot(p, uEdge[k].xyz), uEdge[k].w, amp);
 		float dn = dot(pl.xyz, rd);
 		float num = off - dot(pl.xyz, ro);
@@ -158,108 +152,135 @@ float gn3(vec3 p) {
 	return mix(mix(mix(a, b, w.x), mix(c, d, w.x), w.y), mix(mix(e, g, w.x), mix(h, k, w.x), w.y), w.z);
 }
 
-// pits: 0 in one, 1 on the plain stone
-float pits(vec2 q) {
-	q *= 24.0;
-	vec2 i = floor(q);
-	vec2 f = q - i;
-	float h = h2(i + 31.0);
-	if (h > 0.075) return 1.0;
-	vec2 c = vec2(h2(i + 7.0), h2(i + 13.0)) * 0.5 + 0.25;
-	float r = 0.05 + 0.09 * h2(i + 19.0);
-	return smoothstep(r * 0.45, r, length(f - c));
+
+// Hand hatching across a.x (in line spacings) and along a.y (CSS px): every
+// line has its own offset, weight, wobble and breaks, and swells and thins
+// along each stroke. dens 0 is no line at all, 1 is a heavy one.
+float hatch(vec2 a, float dens) {
+	if (dens < 0.05) return 0.0;
+	float li = floor(a.x);
+	float r1 = h2(vec2(li, 3.0));
+	float r2 = h2(vec2(li, 7.0));
+	float r3 = h2(vec2(li, 11.0));
+	float v = a.x + sin(a.y * (0.02 + r1 * 0.03) + r2 * 6.283) * 0.12;
+	float fv = abs(fract(v) - 0.5 - (r1 - 0.5) * 0.3);
+	float seg = 14.0 + r2 * 40.0;
+	float sf = (a.y + r3 * 97.0) / seg;
+	float gap = step(h2(vec2(li, floor(sf) + 517.0)), 0.2 + (1.0 - dens) * 0.5);
+	float w = dens * (0.18 + r3 * 0.22) * (0.35 + 0.65 * sin(3.1416 * fract(sf)));
+	float fw = max(fwidth(a.x), 1e-4);
+	return (1.0 - gap) * clamp((w - fv) / fw + 0.5, 0.0, 1.0);
 }
 
 void main() {
 	vec2 fc = gl_FragCoord.xy;
-	float th = bayer8(fc - vec2(0.0, uDitherY)) + 1.0 / 128.0;
 	vec3 rd = ray(fc);
 	int f;
 	float t = hitStone(uCam, rd, f);
-	vec3 col = uVoid;
-
-	if (t > 0.0) {
-		vec3 p = uCam + rd * t;
-		vec3 n = uPl[f].xyz;
-		bool side = f < 4;
-		bool roof = f >= 4 && f < 8;
-		vec3 tg = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 0.0));
-		vec3 bt = cross(n, tg);
-		float u = dot(p, tg);
-
-		// no face is quite flat: broad, shallow undulations tilt the light
-		vec3 nb = normalize(n + 0.09 * (gn3(p * 3.0) * tg + gn3(p * 3.0 + 19.0) * bt));
-
-		// weathering: broad clouds, faint rain streaks down the sides, and the
-		// milky veins jade has
-		float mott = gn3(p * 2.2 + 11.0);
-		float streak = gn3(vec3(u * 26.0, p.y * 1.2, float(f) * 5.0));
-		float alb = (1.0 + 0.34 * mott) * (1.0 + 0.16 * streak);
-		float cloud = gn3(p * vec3(2.6, 1.4, 2.6) + 3.1);
-		float vein = abs(gn3(p * vec3(3.2, 1.6, 3.2) + 7.0) + 0.45 * gn3(p * 9.0 + 2.0));
-		// veins run in some places only, and fade out along their length
-		float vmask = smoothstep(0.0, 0.25, gn3(p * 1.3 + 41.0));
-		float milk = smoothstep(0.12, 0.45, cloud) * 0.09 + (1.0 - smoothstep(0.003, 0.016, vein)) * 0.08 * vmask;
-
-		vec3 L = uL;
-		float nl = dot(nb, L);
-		float wrap = max(0.0, (nl + 0.28) / 1.28);
-		vec3 V = normalize(uCam - p);
-		vec3 H = normalize(L + V);
-		float spec = pow(max(dot(nb, H), 0.0), roof ? 14.0 : 10.0) * (roof ? 0.5 : 0.04) * step(0.0, nl);
-		float amb = 0.08 + 0.03 * nb.y;
-		float lum = alb * (0.5 * wrap + amb) + milk * (0.4 + 0.6 * wrap) + spec;
-		// the cap is polished, and brightest toward its point
-		if (roof) lum *= 0.9 + 0.35 * smoothstep(0.0, ${P}, p.y);
-
-		// a side just dressed smooth, after its words were cut away
-		if (side && uDress.w > 0.0 && f == int(uDress.x + 0.5) && p.y < uDress.y && p.y > uDress.z) {
-			float plain = 0.5 * wrap + amb + 0.04;
-			lum = mix(lum, plain, uDress.w * 0.7);
-		}
-
-		lum *= mix(0.5, 1.0, pits(vec2(u + float(f) * 3.7, p.y)));
-
-		// thin edges glow, as jade does with light behind it
-		float ed = 1e3;
-		for (int k = 0; k < 12; k++) ed = min(ed, uPl[8 + k].w - dot(uPl[8 + k].xyz, p));
-		lum += 0.12 * exp(-max(ed, 0.0) / 0.01) * (0.4 + 0.6 * wrap);
-		// a fresh break is paler than the weathered skin
-		if (f >= 8) lum = lum * 0.85 + 0.08;
-
-		vec3 dg = p - uGlint.xyz;
-		lum += uGlint.w * 1.1 * exp(-dot(dg, dg) * 260.0);
-
-		float v = clamp(lum, 0.0, 1.0) * 3.0;
-		float lv = floor(v + th);
-		col = lv < 0.5 ? uJ0 : lv < 1.5 ? uJ1 : lv < 2.5 ? uJ2 : uJ3;
+	if (t <= 0.0) {
+		outG = vec4(0.0);
+		return;
 	}
+	vec3 p = uCam + rd * t;
+	vec3 n = uPl[f].xyz;
+	bool side = f < 4;
+	bool roof = f >= 4 && f < 8;
+	vec3 tg = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 0.0));
+	vec3 bt = cross(n, tg);
 
+	// no face is quite flat: broad, shallow swells tilt the light, and a fine
+	// grit shows only where the light rakes across it
+	vec3 nb = normalize(n + 0.09 * (gn3(p * 3.0) * tg + gn3(p * 3.0 + 19.0) * bt));
+	vec3 q = p * 46.0;
+	vec3 ng = normalize(nb + 0.22 * (gn3(q) * tg + gn3(q + 7.3) * bt));
+	float tone = max(dot(nb, uL), 0.0);
+	float rel = dot(ng - n, uL);
+
+	// where on the stone, in CSS px of the face where you read
+	vec2 a = vec2(dot(p, tg), side ? p.y : dot(p, bt)) / uCssU;
+	float grain = h2(floor(a / 0.75) + vec2(float(f) * 977.0, 0.0));
+
+	float ink;
+	if (roof) {
+		// the cap: stipple, thick where the light falls
+		vec3 dg = p - uGlint.xyz;
+		float g = uGlint.w * 0.9 * exp(-dot(dg, dg) * 260.0);
+		ink = step(grain, smoothstep(0.1, 0.85, tone) * 0.85 + max(rel, 0.0) * 0.8 + g) * uInkK.y;
+	} else if (!side) {
+		// a fresh break: paler than the weathered skin
+		ink = step(grain, tone * 0.9 + 0.08) * uInkK.y;
+	} else {
+		// a side: hatched where it is lit, only its grit where it is not
+		ink = hatch(vec2(fc.x * uPx / 3.6, a.y), smoothstep(0.15, 0.95, tone + rel * 1.5)) * uInkK.x;
+		float grit = smoothstep(0.05, 0.16, rel) * 0.4;
+		// a band just dressed smooth, after its words were cut away
+		if (uDress.w > 0.0 && f == int(uDress.x + 0.5) && p.y < uDress.y && p.y > uDress.z) grit *= 1.0 - 0.85 * uDress.w;
+		ink = max(ink, step(grain, grit) * uInkK.z);
+	}
+	outG = vec4(ink, float(f + 1) / 31.0, tone, 1.0);
+}`;
+
+/** Outlines, and the ink laid on the dark. */
+export const INKFRAG = `#version 300 es
+precision highp float;
+precision highp int;
+out vec4 outColor;
+uniform sampler2D uG;
+uniform vec2 uRes;       // render px
+uniform float uRR;       // how far to look for an edge, render px
+uniform vec3 uBg, uInk;
+uniform float uInkA;     // the ink's strength at its fullest
+uniform float uEdgeA;    // an outline's, where the light falls on it
+uniform vec3 uSun;       // the glow toward the light: where (render px), how wide
+uniform vec3 uStar;      // the glint on screen (render px), and how much
+uniform float uStarLen;
+${COMMON}
+vec4 G(vec2 px) { return texelFetch(uG, ivec2(clamp(px, vec2(0.0), uRes - 1.0)), 0); }
+int ID(vec4 g) { return int(g.g * 31.0 + 0.5); }
+void main() {
+	vec2 px = floor(gl_FragCoord.xy);
+	vec4 g = G(px);
+	vec3 col = uBg + vec3(0.010, 0.014, 0.012) * smoothstep(uSun.z, 0.0, distance(gl_FragCoord.xy, uSun.xy));
+	float ink = 0.0;
+	if (g.a > 0.5) {
+		int id = ID(g);
+		float e = 0.0;
+		for (int k = 0; k < 4; k++) {
+			vec2 off = k == 0 ? vec2(uRR, 0.0) : k == 1 ? vec2(-uRR, 0.0) : k == 2 ? vec2(0.0, uRR) : vec2(0.0, -uRR);
+			vec4 h = G(px + off);
+			if (h.a < 0.5) e = 1.0;
+			else {
+				int j = ID(h);
+				// a break's own outline is lighter than the stone's edges
+				if (j != id) e = max(e, (id > 8 || j > 8) ? 0.6 : 1.0);
+			}
+		}
+		ink = max(g.r, e * mix(uEdgeA * 0.6, uEdgeA, smoothstep(0.05, 0.5, g.b)));
+	}
 	if (uStar.z > 0.002) {
-		vec2 d = abs(fc - uStar.xy);
+		vec2 d = abs(gl_FragCoord.xy - uStar.xy);
 		float len = uStarLen * uStar.z;
 		float s = 0.0;
 		// a four-point star, longest upward, with short diagonals
-		if (d.y < 0.5) s = max(s, 1.0 - d.x / len);
-		if (d.x < 0.5) s = max(s, 1.0 - d.y / (len * 1.5));
-		if (abs(d.x - d.y) < 0.5) s = max(s, 1.0 - d.x / (len * 0.34));
-		if (s > th) col = uJ3;
+		if (d.y < 0.75) s = max(s, 1.0 - d.x / len);
+		if (d.x < 0.75) s = max(s, 1.0 - d.y / (len * 1.5));
+		if (abs(d.x - d.y) < 0.75) s = max(s, 1.0 - d.x / (len * 0.34));
+		if (s > h2(px)) ink = 1.0 / uInkA;
 	}
-
-	outColor = vec4(col, 1.0);
+	outColor = vec4(mix(col, uInk, clamp(ink * uInkA, 0.0, 1.0)), 1.0);
 }`;
 
 /**
  * Chips and dust from the chisel, and its bright cutting edge: points in the
- * stone's frame, drawn over the stone with the same camera, faded by the
- * same dither.
+ * stone's frame, drawn over the stone with the same camera, thinned at random
+ * as they fade.
  */
 export const PVERT = `#version 300 es
 layout(location = 0) in vec4 aP;  // position (stone frame), alpha
-layout(location = 1) in vec2 aK;  // kind, size in render px
+layout(location = 1) in vec2 aK;  // kind, size
 uniform vec3 uCam, uRight, uUp, uFwd;
 uniform vec2 uPP, uRes;
-uniform float uFocal, uSkew;
+uniform float uFocal, uSkew, uPt;
 out float vA;
 flat out int vK;
 void main() {
@@ -267,12 +288,12 @@ void main() {
 	float d = dot(v, uFwd);
 	float Y = uPP.y + uFocal * dot(v, uUp) / d;
 	float X = uPP.x + uFocal * dot(v, uRight) / d - uSkew * (Y - uPP.y);
-	// on the pixel grid, as the stone is
-	float h = aK.y * 0.5;
+	float sz = max(1.0, floor(aK.y * uPt + 0.5));
+	float h = sz * 0.5;
 	X = floor(X - h + 0.5) + h;
 	Y = floor(Y - h + 0.5) + h;
 	gl_Position = d > 0.05 ? vec4(X / uRes.x * 2.0 - 1.0, Y / uRes.y * 2.0 - 1.0, 0.0, 1.0) : vec4(9.0, 9.0, 9.0, 1.0);
-	gl_PointSize = aK.y;
+	gl_PointSize = sz;
 	vA = aP.w;
 	vK = int(aK.x + 0.5);
 }`;
@@ -282,11 +303,10 @@ precision highp float;
 precision highp int;
 in float vA;
 flat in int vK;
-uniform vec3 uJ2, uJ3, uSpark;
-uniform float uDitherY;
+uniform vec3 uInk, uSpark;
 out vec4 outColor;
 ${COMMON}
 void main() {
-	if (vA <= bayer8(gl_FragCoord.xy - vec2(0.0, uDitherY))) discard;
-	outColor = vec4(vK == 0 ? uJ3 : vK == 1 ? uJ2 : uSpark, 1.0);
+	if (vA <= h2(gl_FragCoord.xy + float(vK) * 4099.0)) discard;
+	outColor = vec4(vK == 0 ? uInk : vK == 1 ? uInk * 0.62 : uSpark, 1.0);
 }`;

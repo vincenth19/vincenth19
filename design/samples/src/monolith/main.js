@@ -1,7 +1,8 @@
-import { frag, PFRAG, PVERT, VERT } from './shader.js';
+import { gfrag, INKFRAG, PFRAG, PVERT, VERT } from './shader.js';
 
 /*
- * Sample 1 · Monolith. A tall jade stone whose point stands at the top of the
+ * Sample 1 · Monolith. A tall stone, drawn in ink and lit from one side, whose
+ * point stands at the top of the
  * page and whose body runs down past the foot of the screen for as long as
  * there is anything to read. Each of its four sides is one section, cut into
  * the stone as a column of words: real HTML, each block of it laid onto the
@@ -27,7 +28,7 @@ const ART_HASH = '#projects/super-space';
 // shoulder (y = 0, give or take); the cap rises P above that, to a point a
 // little off-true. Every corner of the shoulder is at its own height.
 const W = 0.5;
-const P = 0.64;
+const P = 0.46;
 const SHOULDER = [0.0, 0.013, 0.004, -0.009]; // the corner between side i and i + 1
 const APEX = [0.034, P, -0.022];
 const CONTENT_TOP = -0.115; // where the words begin, under the shoulder
@@ -165,7 +166,7 @@ const eye = new Float64Array(3);
 const fwd = new Float64Array(3);
 const up = new Float64Array(3);
 const right = new Float64Array([1, 0, 0]);
-const lightW = norm([-0.78, 0.5, 0.36]);
+const lightW = norm([0.62, 0.78, 0.04]); // high up and to the right: the side you read is in its shade
 const camL = new Float32Array(3);
 const fwdL = new Float32Array(3);
 const rightL = new Float32Array(3);
@@ -231,18 +232,19 @@ function heightFor(Y) {
 
 /* ---------------------------------------------------------------- layout */
 
-let pxCss = 2; // one render pixel, in CSS px
+let pxCss = 0.5; // one render pixel, in CSS px
 let rw = 1;
 let rh = 1;
+// the size the chips, dust and glint are measured in, in CSS px
+const grain = () => (phone ? 1.5 : 2);
 
 function sizeCanvas() {
-	// one dither pixel is about 2 CSS px (1.5 on a phone) and a whole number
-	// of device pixels, so it stays crisp when the browser scales it up
+	// the screen's own pixels (up to two to a CSS px): the outlines are a pixel
+	// or two wide, as sharp as the type on the stone
 	const dpr = Math.min(window.devicePixelRatio || 1, 2);
-	const dev = Math.max(1, Math.round((phone ? 1.5 : 2) * dpr - 0.01));
-	pxCss = dev / dpr;
-	rw = Math.ceil(vw / pxCss);
-	rh = Math.ceil(vh / pxCss);
+	pxCss = 1 / dpr;
+	rw = Math.ceil(vw * dpr);
+	rh = Math.ceil(vh * dpr);
 	canvas.width = rw;
 	canvas.height = rh;
 	canvas.style.width = `${rw * pxCss}px`;
@@ -539,78 +541,13 @@ function placeName() {
 /* ---------------------------------------------------------------- arrows */
 
 /**
- * A curved arrow as 1-bit pixel art: part of a ring round the stone's side,
- * from the back to the front, its head pointing in toward the side it brings
- * round. Drawn for the right side, mirrored for the left.
+ * A curved arrow drawn in a line: part of a ring round the stone's side, from
+ * the back to the front, its head pointing in toward the side it brings round.
+ * Drawn for the right side; the left one is mirrored in CSS.
  */
-function arrowPixels() {
-	const w = 12;
-	const h = 17;
-	const on = new Uint8Array(w * h);
-	const pts = [];
-	for (let a = -1.78; a <= 1.62; a += 0.01) {
-		const x = Math.round(2.2 + 7.2 * Math.cos(a));
-		const y = Math.round(8 + 5.9 * Math.sin(a));
-		const last = pts[pts.length - 1];
-		if (!last || last[0] !== x || last[1] !== y) pts.push([x, y]);
-	}
-	// pixel-perfect: drop the corner of any L-shaped step
-	const clean = [];
-	for (let i = 0; i < pts.length; i++) {
-		const a = clean[clean.length - 1];
-		const b = pts[i + 1];
-		if (a && b && Math.abs(a[0] - b[0]) === 1 && Math.abs(a[1] - b[1]) === 1) continue;
-		clean.push(pts[i]);
-	}
-	for (const [x, y] of clean) if (x >= 0 && x < w && y >= 0 && y < h) on[y * w + x] = 1;
-	const [ex, ey] = clean[clean.length - 1];
-	for (const [dx, dy] of [
-		[-1, 0],
-		[0, -1],
-		[1, -2],
-		[0, 1],
-		[1, 2],
-	]) {
-		const x = ex + dx;
-		const y = ey + dy;
-		if (x >= 0 && x < w && y >= 0 && y < h) on[y * w + x] = 1;
-	}
-	return { w, h, on };
-}
-
-function sprite(c, w, h, at) {
-	c.width = w;
-	c.height = h;
-	const x = c.getContext('2d');
-	const img = x.createImageData(w, h);
-	for (let i = 0; i < w * h; i++) {
-		const on = at(i % w, (i / w) | 0);
-		img.data[i * 4] = 190;
-		img.data[i * 4 + 1] = 226;
-		img.data[i * 4 + 2] = 206;
-		img.data[i * 4 + 3] = on ? 255 : 0;
-	}
-	x.putImageData(img, 0, 0);
-}
-
-let arrowArt = null;
+const ARROW = '<svg aria-hidden="true" width="26" height="36" viewBox="0 0 26 36" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.4C8.4 3.1 17.9 4.6 21.2 11.4c3.1 6.5.4 14.9-6.3 17.9-3.2 1.4-6.9 1.5-10.4.9"/><path d="M9.6 26.1 4.4 30.2l5.6 3.4"/></svg>';
 function makeArrows() {
-	if (!arrowArt) arrowArt = arrowPixels();
-	const { w, h, on } = arrowArt;
-	for (const [btn, flip] of [
-		[nextBtn, false],
-		[prevBtn, true],
-	]) {
-		let c = btn.querySelector('canvas');
-		if (!c) {
-			c = document.createElement('canvas');
-			c.setAttribute('aria-hidden', 'true');
-			btn.append(c);
-			sprite(c, w, h, (x, y) => on[y * w + (flip ? w - 1 - x : x)]);
-		}
-		c.style.width = `${w * pxCss}px`;
-		c.style.height = `${h * pxCss}px`;
-	}
+	for (const btn of [nextBtn, prevBtn]) if (!btn.querySelector('svg')) btn.insertAdjacentHTML('beforeend', ARROW);
 }
 
 /* ---------------------------------------------------------------- WebGL */
@@ -623,19 +560,23 @@ let gl = canvas.getContext('webgl2', {
 	powerPreference: 'low-power',
 });
 const U = {};
+const UI = {};
 const UP = {};
 let stoneProg = null;
+let inkProg = null;
 let partProg = null;
+let quadVao = null;
 let partVao = null;
 let partBuf = null;
+let gTex = null;
+let gFbo = null;
+let gW = 0;
+let gH = 0;
 
 const PALETTE = {
-	uVoid: [4, 10, 7],
-	uJ0: [9, 25, 18],
-	uJ1: [22, 66, 49],
-	uJ2: [54, 126, 94],
-	uJ3: [160, 207, 181],
-	uSpark: [236, 255, 244],
+	uBg: [7, 9, 8],
+	uInk: [214, 228, 218],
+	uSpark: [246, 252, 248],
 };
 
 function program(vs, fs, into) {
@@ -662,10 +603,17 @@ function program(vs, fs, into) {
 }
 
 function initGL() {
-	stoneProg = program(VERT, frag(P.toFixed(3)), U);
+	stoneProg = program(VERT, gfrag(P.toFixed(3)), U);
 	gl.uniform4fv(U.uPl, planes);
 	gl.uniform4fv(U.uEdge, edges);
-	gl.bindVertexArray(gl.createVertexArray());
+	gl.uniform3f(U.uInkK, 0.75, 0.5, 0.18); // hatching, stipple, grit
+	inkProg = program(VERT, INKFRAG, UI);
+	gl.uniform1i(UI.uG, 0);
+	gl.uniform1f(UI.uInkA, 0.8);
+	gl.uniform1f(UI.uEdgeA, 0.95);
+	quadVao = gl.createVertexArray();
+	gTex = gl.createTexture();
+	gFbo = gl.createFramebuffer();
 	partProg = program(PVERT, PFRAG, UP);
 	partVao = gl.createVertexArray();
 	gl.bindVertexArray(partVao);
@@ -677,6 +625,22 @@ function initGL() {
 	gl.enableVertexAttribArray(1);
 	gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 16);
 	gl.bindVertexArray(null);
+}
+
+/** What pass one leaves for pass two: ink, face and light, one texel a pixel. */
+function sizeGBuffer() {
+	if (gW === rw && gH === rh) return;
+	gW = rw;
+	gH = rh;
+	gl.bindTexture(gl.TEXTURE_2D, gTex);
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, rw, rh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	gl.bindFramebuffer(gl.FRAMEBUFFER, gFbo);
+	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gTex, 0);
+	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
 /* ---------------------------------------------------------------- chips and dust */
@@ -768,13 +732,16 @@ function head(x, y, z, a, kind) {
 
 /* ---------------------------------------------------------------- draw */
 
-let ditherY = 0;
 let glint = 0;
 function draw() {
+	sizeGBuffer();
+	const ppR = [ppx / pxCss, (rh * pxCss - ppy) / pxCss];
+
+	// pass one: the stone, as ink, face and light
+	gl.bindFramebuffer(gl.FRAMEBUFFER, gFbo);
 	gl.viewport(0, 0, rw, rh);
 	gl.useProgram(stoneProg);
-	gl.bindVertexArray(null);
-	const ppR = [ppx / pxCss, (rh * pxCss - ppy) / pxCss];
+	gl.bindVertexArray(quadVao);
 	gl.uniform2f(U.uPP, ppR[0], ppR[1]);
 	gl.uniform1f(U.uFocal, focal / pxCss);
 	gl.uniform1f(U.uSkew, skew);
@@ -783,15 +750,28 @@ function draw() {
 	gl.uniform3fv(U.uUp, upL);
 	gl.uniform3fv(U.uFwd, fwdL);
 	gl.uniform3fv(U.uL, lightL);
-	gl.uniform1f(U.uDitherY, ditherY);
 	gl.uniform4f(U.uGlint, glintL[0], glintL[1], glintL[2], glint);
+	gl.uniform4f(U.uDress, 0, dress.top, dress.bottom, dress.amount);
+	gl.uniform1f(U.uCssU, 1 / ppu);
+	gl.uniform1f(U.uPx, pxCss);
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+	// pass two: the outlines, and the ink on the dark
+	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+	gl.viewport(0, 0, rw, rh);
+	gl.useProgram(inkProg);
+	gl.activeTexture(gl.TEXTURE0);
+	gl.bindTexture(gl.TEXTURE_2D, gTex);
+	gl.uniform2f(UI.uRes, rw, rh);
+	gl.uniform1f(UI.uRR, Math.max(1, Math.round(0.75 / pxCss)));
+	gl.uniform3f(UI.uSun, rw * 1.05, rh + 120 / pxCss, 1100 / pxCss);
 	if (glint > 0) {
 		project(glintL[0], glintL[1], glintL[2]);
-		gl.uniform3f(U.uStar, Math.floor(proj[0] / pxCss) + 0.5, Math.floor((rh * pxCss - proj[1]) / pxCss) + 0.5, glint);
-	} else gl.uniform3f(U.uStar, 0, 0, 0);
-	gl.uniform1f(U.uStarLen, phone ? 7 : 9);
-	gl.uniform4f(U.uDress, 0, dress.top, dress.bottom, dress.amount);
+		gl.uniform3f(UI.uStar, Math.floor(proj[0] / pxCss) + 0.5, Math.floor((rh * pxCss - proj[1]) / pxCss) + 0.5, glint);
+	} else gl.uniform3f(UI.uStar, 0, 0, 0);
+	gl.uniform1f(UI.uStarLen, ((phone ? 7 : 9) * grain()) / pxCss);
 	gl.drawArrays(gl.TRIANGLES, 0, 3);
+	gl.bindTexture(gl.TEXTURE_2D, null);
 
 	const n = pCount;
 	if (n + hCount === 0) return;
@@ -809,11 +789,11 @@ function draw() {
 	gl.uniform2f(UP.uRes, rw, rh);
 	gl.uniform1f(UP.uFocal, focal / pxCss);
 	gl.uniform1f(UP.uSkew, skew);
+	gl.uniform1f(UP.uPt, grain() / pxCss);
 	gl.uniform3fv(UP.uCam, camL);
 	gl.uniform3fv(UP.uRight, rightL);
 	gl.uniform3fv(UP.uUp, upL);
 	gl.uniform3fv(UP.uFwd, fwdL);
-	gl.uniform1f(UP.uDitherY, ditherY);
 	gl.bindVertexArray(partVao);
 	gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
 	if (n) gl.bufferSubData(gl.ARRAY_BUFFER, 0, pData, 0, n * 6);
@@ -888,16 +868,22 @@ const SWAP = 0.2; // s, when the cutting in begins
 const ROW_GAP = 0.026;
 const BLOCK_GAP = 0.03;
 
-// the crumbling, as a dither mask whose holes grow: 16 steps of a 4 x 4 Bayer
+// the crumbling: holes open at random over 16 steps, a 48 px tile of 1 px grains
 const MASKS = [];
+const MASK_N = 48;
 function makeMasks() {
-	const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+	const thr = new Uint8Array(MASK_N * MASK_N);
+	let s = 90217;
+	for (let i = 0; i < thr.length; i++) {
+		s = (s * 16807) % 2147483647;
+		thr[i] = s % 16;
+	}
 	const c = document.createElement('canvas');
-	c.width = c.height = 4;
+	c.width = c.height = MASK_N;
 	const x = c.getContext('2d');
 	for (let k = 0; k < 16; k++) {
-		const img = x.createImageData(4, 4);
-		for (let i = 0; i < 16; i++) img.data[i * 4 + 3] = B[i] >= k ? 255 : 0;
+		const img = x.createImageData(MASK_N, MASK_N);
+		for (let i = 0; i < thr.length; i++) img.data[i * 4 + 3] = thr[i] >= k ? 255 : 0;
 		x.putImageData(img, 0, 0);
 		MASKS.push(`url(${c.toDataURL()})`);
 	}
@@ -923,7 +909,7 @@ function setMask(b, k) {
 	b.el.style.webkitMaskImage = v;
 	b.el.style.maskImage = v;
 	if (k >= 0) {
-		const s = `${4 * pxCss}px ${4 * pxCss}px`;
+		const s = `${MASK_N}px ${MASK_N}px`;
 		b.el.style.webkitMaskSize = s;
 		b.el.style.maskSize = s;
 	}
@@ -1116,7 +1102,7 @@ function stepChisel(t) {
 
 /** The chisel's bright edge, standing at x on a line of a block on side 0. */
 function cutEdge(b, r, x, a) {
-	const step = pxCss * 0.9;
+	const step = grain() * 0.9;
 	for (let y = r[0] + 1; y < r[1] - 1; y += step) {
 		wordsAt(0, b.bx + x, b.by + y, 0.002);
 		head(pt[0], pt[1], pt[2], a, 2);
@@ -1332,8 +1318,6 @@ function frame(now) {
 	if (moved || cutting || flying || glint > 0 || dirty) {
 		const camY = camY0 - S * uy + camOff;
 		setCamera(camY, theta);
-		// only its place in the 8 x 8 dither tile matters
-		ditherY = ((Math.round((camY0 - camY) / uy / pxCss) % 8) + 8) % 8;
 		placeFaces();
 		placeName();
 		if (gl) draw();
