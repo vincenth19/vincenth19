@@ -5,10 +5,10 @@
 
 const C = {
 	sky: '#2b0e0a',
-	rings: ['#36120c', '#44170e', '#561d10', '#6e2712', '#8d3615', '#b5541b'],
+	rings: ['#311009', '#39130b', '#44170d', '#55200f', '#6d2b12', '#9a4518'],
 	sun: '#efbe63',
-	far: { lit: '#6a2615', shade: '#4d1a10', dark: '#3a130c' },
-	mid: { lit: '#8f3421', shade: '#47150d', roofLit: '#a8452a', roofShade: '#5a1c12', hole: '#2a0c08' },
+	far: { lit: '#682818', shade: '#4e1d11', dark: '#3a130c' },
+	mid: { lit: '#7a2b1b', shade: '#40130c', roofLit: '#93402a', roofShade: '#521910', hole: '#2a0c08' },
 	sill: { top: '#4a170e', edge: '#6b2414', front: '#1a0705' },
 };
 
@@ -85,16 +85,13 @@ export function paint(g) {
 			const w = baseW * (1 - i * 0.135);
 			const y = horizon - tierH * (i + 1);
 			far += box(cx - w / 2, y, w, tierH + 1, c, 0.58);
-			far += slits(cx - w / 2, y + tierH * 0.3, w, Math.max(2, Math.round(w / (40 * u))), tierH * 0.45, c.dark);
+			if (i === tiers - 1) far += slits(cx - w / 2, y + tierH * 0.3, w, 1, tierH * 0.5, c.dark);
 		}
 		const topW = baseW * (1 - tiers * 0.135);
 		far += roof(cx - topW / 2, horizon - tierH * tiers, topW, tipY, c, 0.58);
 		// low roofs along the horizon, mostly behind the journal
 		const rowY = horizon - 70 * u;
 		far += `<path fill="${c.shade}" d="M0 ${r1(rowY)}h${W}V${H}H0z"/>`;
-		far += dome(X(0.33), rowY + 2, 46 * u, { lit: c.lit, shade: c.shade });
-		far += box(X(0.33) - 46 * u, rowY, 92 * u, 80, c);
-		far += dome(X(0.6), rowY + 2, 34 * u, { lit: c.lit, shade: c.shade });
 	}
 
 	// mid: a tall spire on the left, a domed hall beside it, a short spire and an arcade on the right
@@ -109,7 +106,6 @@ export function paint(g) {
 		mid += box(lx - lw / 2, roofY, lw, horizon - roofY + 10, c);
 		mid += roof(lx - lw / 2, roofY, lw, tip, c);
 		mid += slits(lx - lw / 2, roofY + 40 * u, lw, 1, 34 * u, c.hole);
-		mid += slits(lx - lw / 2, roofY + 120 * u, lw, 2, 24 * u, c.hole);
 		// domed hall
 		const hx = X(0.165);
 		const hw = 120 * u;
@@ -117,7 +113,7 @@ export function paint(g) {
 		mid += box(hx - hw / 2, hy, hw, horizon - hy + 10, c);
 		mid += box(hx - hw * 0.3, hy - 22 * u, hw * 0.6, 22 * u + 1, c);
 		mid += dome(hx, hy - 22 * u, hw * 0.3, c);
-		mid += slits(hx - hw / 2, hy + 26 * u, hw, 3, 30 * u, c.hole);
+		mid += slits(hx - hw / 2, hy + 26 * u, hw, 2, 30 * u, c.hole);
 		// right spire
 		const rx = X(g.single ? 0.95 : 0.955);
 		const rw = 48 * u;
@@ -125,22 +121,6 @@ export function paint(g) {
 		const rTip = Y(top * (g.single ? 0.36 : 0.32));
 		mid += box(rx - rw / 2, rRoof, rw, horizon - rRoof + 10, c);
 		mid += roof(rx - rw / 2, rRoof, rw, rTip, c);
-		mid += slits(rx - rw / 2, rRoof + 30 * u, rw, 1, 26 * u, c.hole);
-		// arcade on the right, low
-		const ax0 = X(0.8);
-		const ay = Y(top + (g.bottom - top) * 0.52);
-		const aw = W - ax0;
-		mid += box(ax0, ay, aw, horizon - ay + 10, c, 0.5);
-		let d = '';
-		const n = Math.max(3, Math.round(aw / (58 * u)));
-		const step = aw / n;
-		const ow = step * 0.56;
-		for (let i = 0; i < n; i++) {
-			const ox = ax0 + step * i + (step - ow) / 2;
-			const oy = ay + 34 * u;
-			d += `M${r1(ox)} ${r1(horizon + 10)}V${r1(oy + ow / 2)}a${r1(ow / 2)} ${r1(ow / 2)} 0 0 1 ${r1(ow)} 0V${r1(horizon + 10)}z`;
-		}
-		mid += `<path fill="${c.hole}" d="${d}"/>`;
 	}
 
 	// near: the stone ledge the journal rests on

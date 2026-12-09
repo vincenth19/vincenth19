@@ -22,14 +22,12 @@ const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 // clones carry no ids (the static page keeps them) and are never focusable
 const clone = (html) => html.replace(/ id="/g, ' data-id="');
 
-export function createBook(root, { count, onSection, onTurnEnd }) {
+export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }) {
 	root.innerHTML =
-		`<div class="board bl"></div><div class="board br"></div>` +
+		`<div class="board bl"></div><div class="board br"></div><div class="spine"></div>` +
 		`<div class="sheets l" aria-hidden="true"><i></i><i></i><i></i></div><div class="sheets r" aria-hidden="true"><i></i><i></i><i></i></div>` +
 		`<div class="paper l static"><div class="content"></div><div class="cast"></div></div>` +
-		`<div class="paper r static"><div class="content"></div><div class="cast"></div></div>` +
-		`<button class="grab l" type="button" aria-label="Previous section"><span aria-hidden="true"></span></button>` +
-		`<button class="grab r" type="button" aria-label="Next section"><span aria-hidden="true"></span></button>`;
+		`<div class="paper r static"><div class="content"></div><div class="cast"></div></div>`;
 
 	const el = {
 		pl: root.querySelector('.paper.l .content'),
@@ -37,11 +35,12 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 		pageL: root.querySelector('.paper.l'),
 		castL: root.querySelector('.paper.l .cast'),
 		castR: root.querySelector('.paper.r .cast'),
-		grabL: root.querySelector('.grab.l'),
-		grabR: root.querySelector('.grab.r'),
+		grabL: grabs.l,
+		grabR: grabs.r,
 	};
 
 	let mode = 'spread';
+	let pageW = 400;
 	let cur = 0;
 	let shownL = -1;
 	let shownR = -1;
@@ -254,7 +253,7 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 		if (t >= 1) {
 			T.tw = null;
 			if (T.g >= 1) finish(true);
-			else if (T.g <= 0 && T.kind !== 'peek-hold') finish(false);
+			else if (T.g <= 0) finish(false);
 			return;
 		}
 		loop();
@@ -315,11 +314,14 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 			const to = cur + dir;
 			if (to < 0 || to >= count) return;
 			begin(to, 'peek');
-			tween(0.05, 420, easeOut);
+			tween(0.085, 520, easeOut);
 		} else if (T && T.kind === 'peek') {
 			tween(0, 360, easeOut);
 		}
 	}
+
+	// where a further turn starts from: a turn already on its way counts as done
+	const base = () => (T && T.kind === 'auto' ? (queued ?? T.to) : cur);
 
 	let drag = null;
 	function down(e) {
@@ -327,9 +329,6 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 		if (T && T.cover) return;
 		const onGrab = e.target.closest('.grab');
 		if (e.pointerType === 'mouse' && !onGrab) return; // a mouse selects text elsewhere
-		if (!onGrab && e.target.closest('a,button')) {
-			// touch on a link: still allow a swipe, but let a tap be a tap
-		}
 		drag = { id: e.pointerId, x: e.clientX, y: e.clientY, on: false, dir: 0, hist: [[e.timeStamp, e.clientX]], grab: onGrab };
 	}
 	function move(e) {
@@ -361,15 +360,15 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 			T.tw = null;
 			drag.on = true;
 			drag.dir = dir;
+			if (e.pointerType === 'mouse') document.body.classList.add('dragging');
 			try {
-				root.setPointerCapture(e.pointerId);
+				surface.setPointerCapture(e.pointerId);
 			} catch {}
 		}
 		drag.hist.push([e.timeStamp, e.clientX]);
 		if (drag.hist.length > 6) drag.hist.shift();
 		if (drag.reduced) return;
-		const w = root.clientWidth / (mode === 'spread' ? 2 : 2) * 0.95;
-		T.g = clamp01((-dx * drag.dir) / w);
+		T.g = clamp01((-dx * drag.dir) / (pageW * 0.95));
 		apply();
 		e.preventDefault();
 	}
@@ -377,6 +376,7 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 		if (!drag || e.pointerId !== drag.id) return;
 		const d = drag;
 		drag = null;
+		document.body.classList.remove('dragging');
 		if (!d.on) return; // a click: the button's own handler turns
 		const h = d.hist;
 		const [t0, x0] = h[0];
@@ -397,11 +397,11 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 		}
 	}
 	let suppressClick = false;
-	root.addEventListener('pointerdown', down);
-	root.addEventListener('pointermove', move);
-	root.addEventListener('pointerup', up);
-	root.addEventListener('pointercancel', up);
-	root.addEventListener(
+	surface.addEventListener('pointerdown', down);
+	surface.addEventListener('pointermove', move);
+	surface.addEventListener('pointerup', up);
+	surface.addEventListener('pointercancel', up);
+	surface.addEventListener(
 		'click',
 		(e) => {
 			if (suppressClick) {
@@ -411,8 +411,8 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 		},
 		true,
 	);
-	el.grabR.addEventListener('click', () => turnTo((T && T.kind === 'peek' ? T.to - T.dir : cur) + 1));
-	el.grabL.addEventListener('click', () => turnTo((T && T.kind === 'peek' ? T.to - T.dir : cur) - 1));
+	el.grabR.addEventListener('click', () => turnTo(base() + 1));
+	el.grabL.addEventListener('click', () => turnTo(base() - 1));
 	el.grabR.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && peek(1, true));
 	el.grabR.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && peek(1, false));
 	el.grabL.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && peek(-1, true));
@@ -448,6 +448,9 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 		get turning() {
 			return !!T;
 		},
+		setWidth(w) {
+			pageW = w;
+		},
 		setMode(m) {
 			if (T) {
 				queued = null;
@@ -475,8 +478,8 @@ export function createBook(root, { count, onSection, onTurnEnd }) {
 			syncGrabs();
 		},
 		turnTo,
-		next: () => turnTo((T && !T.cover ? T.to : cur) + 1),
-		prev: () => turnTo((T && !T.cover ? T.to : cur) - 1),
+		next: () => turnTo(base() + 1),
+		prev: () => turnTo(base() - 1),
 		open,
 		skipIntro,
 	};

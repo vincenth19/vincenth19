@@ -50,62 +50,56 @@ button { font: inherit; color: inherit; }
 	pointer-events: none;
 	contain: layout style;
 }
-.face.front { pointer-events: auto; cursor: zoom-in; }
+.face.front { pointer-events: auto; cursor: zoom-in; touch-action: none; }
 .face:focus { outline: none; }
 .zoomed .face.front { cursor: auto; user-select: text; -webkit-user-select: text; }
-.scroll {
+/* everything on a side is sized from one base (--fs), so it can be fitted to
+   its tablet; nothing on the stone scrolls, as a scroller inside a 3D
+   transform is drawn soft */
+.inner {
 	height: 100%;
-	overflow: hidden;
-	touch-action: none;
+	overflow: clip;
 	padding: var(--pad-y) var(--pad-x);
-	scrollbar-width: none;
-	overscroll-behavior: contain;
+	font-size: var(--fs, 13.5px);
+	line-height: 1.6;
 }
-.scroll::-webkit-scrollbar { display: none; }
-.zoomed .face.front .scroll { overflow-y: auto; touch-action: pan-y; }
-
-/* what is cut into each side */
 .face h2 {
-	font-size: 10.5px; letter-spacing: .26em; text-transform: uppercase;
-	padding-bottom: 13px; margin-bottom: 26px;
+	font-size: .78em; letter-spacing: .26em; text-transform: uppercase;
+	padding-bottom: 1em; margin-bottom: 2.2em;
 	border-bottom: 1px solid var(--ghost);
-	display: flex; justify-content: space-between; align-items: baseline;
 }
-.face h2 .no { color: var(--faint); letter-spacing: .16em; }
-.work { display: grid; gap: 24px; }
+.work { display: grid; gap: 1.75em; }
 .work li { position: relative; }
-.work h3 { font-size: 14.5px; line-height: 1.4; display: flex; align-items: baseline; gap: 12px; }
-.work .yr { font-size: 11px; color: var(--faint); letter-spacing: .08em; }
-.work p { color: var(--dim); margin-top: 4px; }
-.links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 7px; font-size: 12px; }
+.work h3 { font-size: 1.11em; line-height: 1.4; display: flex; align-items: baseline; gap: .8em; }
+.work .yr { font-size: .73em; color: var(--faint); letter-spacing: .08em; }
+.work p { color: var(--dim); margin-top: .3em; }
+.links { display: flex; flex-wrap: wrap; gap: .3em 1.5em; margin-top: .5em; font-size: .9em; }
 .face a { color: var(--dim); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: transparent; transition: color .3s, text-decoration-color .3s; pointer-events: none; }
 .zoomed .face.front a { color: var(--bone); text-decoration-color: var(--faint); pointer-events: auto; }
 .zoomed .face.front a:hover { text-decoration-color: currentColor; }
 .out-icon { width: 7px; height: 7px; margin-left: 5px; vertical-align: 1px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 /* a mark beside the project you came in for */
 .work li::before {
-	content: ""; position: absolute; left: calc(var(--pad-x) * -0.62); top: .62em;
+	content: ""; position: absolute; left: calc(var(--pad-x) * -0.55); top: .7em;
 	width: 4px; height: 4px; background: var(--bone); opacity: 0; transition: opacity .4s;
 }
-@media (hover: hover) and (pointer: fine) { .face.front .work li:hover::before { opacity: .5; } }
+@media (hover: hover) and (pointer: fine) { .face.front .work li:hover::before { opacity: .45; } }
 .work li[aria-current="true"]::before { opacity: 1 !important; }
 
-.note { font-size: 14px; line-height: 1.55; }
-.soon { margin-top: 30px; }
-.soon h3 { font-size: 10.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+.note { font-size: 1.04em; line-height: 1.55; }
+.soon { margin-top: 2.2em; }
+.soon h3 { font-size: .78em; letter-spacing: .22em; text-transform: uppercase; color: var(--faint); margin-bottom: .7em; }
 .soon p { color: var(--dim); }
 
-.lede { color: var(--dim); margin-bottom: 26px; }
-.jobs { display: grid; gap: 17px; }
-.job { display: grid; grid-template-columns: 10.5ch minmax(0, 1fr); column-gap: 14px; }
-.job .when { color: var(--faint); font-size: 11.5px; padding-top: 1px; white-space: nowrap; }
+.lede { color: var(--dim); margin-bottom: 1.9em; }
+.jobs { display: grid; gap: 1.25em; }
+.job { display: grid; grid-template-columns: 10.5ch minmax(0, 1fr); column-gap: 1em; }
+.job .when { color: var(--faint); font-size: .85em; padding-top: .1em; white-space: nowrap; }
 .job .role { display: block; }
 .job .org { display: block; color: var(--dim); }
 
-.mail { font-size: 15px; display: inline-block; }
-.face .mail { color: var(--bone); }
-.socials { display: grid; grid-template-columns: repeat(2, max-content); gap: 10px 34px; margin-top: 30px; font-size: 12.5px; }
-.contact-note { color: var(--faint); font-size: 11.5px; margin-top: 8px; }
+.face .mail { font-size: 1.11em; display: inline-block; color: var(--bone); }
+.socials { display: grid; grid-template-columns: repeat(2, max-content); gap: .75em 2.5em; margin-top: 2.2em; font-size: .93em; }
 
 /* who */
 .id { position: fixed; left: var(--side); top: 36px; z-index: 2; transition: opacity .5s; pointer-events: none; }
@@ -146,10 +140,15 @@ button { font: inherit; color: inherit; }
 .zoomed .nav, .zoomed .turn { opacity: 0; visibility: hidden; }
 .zoomed .id { opacity: 0; }
 
+/* coming up close brings in two black bars, as a film does */
+.bar { position: fixed; left: 0; right: 0; height: var(--bar, 48px); background: var(--ink); z-index: 2; pointer-events: none; transition: transform .9s cubic-bezier(.6, 0, .2, 1); }
+.bar.top { top: 0; transform: translateY(-100%); }
+.bar.bottom { bottom: 0; transform: translateY(100%); }
+.zoomed .bar { transform: none; transition-delay: .1s; }
 .back {
-	position: fixed; left: calc(var(--side) - 12px); top: 24px; z-index: 3;
-	display: flex; align-items: center; gap: 10px;
-	appearance: none; background: none; border: 0; padding: 12px;
+	position: fixed; left: calc(var(--side) - 12px); top: calc(var(--bar, 48px) / 2 - 22px); z-index: 3;
+	display: flex; align-items: center; gap: 10px; height: 44px;
+	appearance: none; background: none; border: 0; padding: 0 14px 0 12px;
 	font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--dim);
 	cursor: pointer; opacity: 0; visibility: hidden; transition: opacity .4s, visibility .4s, color .3s;
 }
@@ -157,6 +156,10 @@ button { font: inherit; color: inherit; }
 .back canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 .zoomed .back { opacity: 1; visibility: visible; transition-delay: .25s; }
 
+.hint { position: fixed; right: 16px; bottom: 12px; z-index: 2; margin: 0; font-size: 11px; color: rgb(230 224 207 / 0.3); letter-spacing: .02em; pointer-events: none; transition: opacity .5s; }
+.hint .touch { display: none; }
+@media (hover: none) and (pointer: coarse) { .hint .mouse { display: none; } .hint .touch { display: inline; } }
+.zoomed .hint { opacity: 0; }
 .sample { position: fixed; left: 16px; bottom: 12px; z-index: 2; font-size: 11px; color: rgb(230 224 207 / 0.3); text-decoration: none; letter-spacing: .02em; }
 .sample:hover { color: var(--dim); }
 
@@ -167,21 +170,16 @@ button { font: inherit; color: inherit; }
 	.id p { font-size: 12px; }
 	.nav [role="tablist"] { gap: 0; }
 	.tab { padding: 12px 7px; font-size: 10px; letter-spacing: .15em; }
-	.face h2 { margin-bottom: 20px; padding-bottom: 11px; font-size: 10px; }
-	.work { gap: 18px; }
-	.work h3 { font-size: 14px; }
-	.work p { font-size: 12.5px; }
-	.links { font-size: 12px; margin-top: 5px; }
-	.lede { margin-bottom: 18px; font-size: 12.5px; }
-	.jobs { gap: 12px; }
+	.face h2 { margin-bottom: 1.8em; }
+	.work { gap: 1.45em; }
+	.lede { margin-bottom: 1.5em; }
+	.jobs { gap: 1em; }
 	.job { grid-template-columns: 1fr; }
-	.job .when { font-size: 10.5px; letter-spacing: .04em; }
-	.job .role, .job .org { font-size: 12.5px; line-height: 1.5; }
-	.socials { gap: 9px 28px; margin-top: 24px; }
-	.back { top: 10px; }
+	.job .when { letter-spacing: .04em; }
+	.job .role, .job .org { line-height: 1.5; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.nav, .turn, .id, .back, .tab, .face a, .work li::before { transition: none !important; }
+	.nav, .turn, .id, .back, .tab, .face a, .work li::before, .bar, .hint { transition: none !important; }
 }
 </style>
 </head>
@@ -195,7 +193,7 @@ button { font: inherit; color: inherit; }
 	<canvas id="stone" aria-hidden="true"></canvas>
 
 	<section class="face" id="face-0" role="tabpanel" aria-labelledby="tab-0" tabindex="-1" data-i="0">
-		<div class="scroll">
+		<div class="inner">
 			<h2>Projects</h2>
 			<ol class="work">
 				<li>
@@ -217,7 +215,7 @@ button { font: inherit; color: inherit; }
 	</section>
 
 	<section class="face" id="face-1" role="tabpanel" aria-labelledby="tab-1" tabindex="-1" data-i="1">
-		<div class="scroll">
+		<div class="inner">
 			<h2>Writing</h2>
 			<p class="note">Notes on building, designing and shipping software.</p>
 			<div class="soon">
@@ -228,7 +226,7 @@ button { font: inherit; color: inherit; }
 	</section>
 
 	<section class="face" id="face-2" role="tabpanel" aria-labelledby="tab-2" tabindex="-1" data-i="2">
-		<div class="scroll">
+		<div class="inner">
 			<h2>Resume</h2>
 			<p class="lede">Building for web and mobile since 2020, from design to deploy.</p>
 			<ol class="jobs">
@@ -242,7 +240,7 @@ button { font: inherit; color: inherit; }
 	</section>
 
 	<section class="face" id="face-3" role="tabpanel" aria-labelledby="tab-3" tabindex="-1" data-i="3">
-		<div class="scroll">
+		<div class="inner">
 			<h2>Contact</h2>
 			<a class="mail" href="mailto:me@vincenth19.com">me@vincenth19.com</a>
 			<ul class="socials">
@@ -268,9 +266,12 @@ button { font: inherit; color: inherit; }
 	<button class="turn next" type="button" aria-label="Turn to Writing"></button>
 </nav>
 
+<div class="bar top" aria-hidden="true"></div>
+<div class="bar bottom" aria-hidden="true"></div>
 <button class="back" type="button" aria-label="Back to the stone"><span aria-hidden="true">Back</span></button>
 
 <p class="sr-only" id="how">Each side of the stone is one section. Use the left and right arrow keys to turn it, and Enter to read the side facing you; Escape steps back.</p>
+<p class="hint" aria-hidden="true"><span class="mouse">Drag to turn · click a side to read</span><span class="touch">Swipe to turn · tap to read</span></p>
 <a class="sample" href="./index.html">Sample 1 · Monolith</a>
 <div class="sr-only" id="live" aria-live="polite"></div>
 <!-- bundle -->

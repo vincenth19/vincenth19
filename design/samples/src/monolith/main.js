@@ -22,8 +22,8 @@ const SLUGS = ['projects', 'writing', 'resume', 'contact'];
  * CSS px, so text is laid out at about the size it is shown.
  */
 const SHAPES = {
-	wide: { W: 0.5, H: 1.32, P: 0.33, tw: 0.43, tb: 0.1, tt: 0.085, rest: -0.29, dist: 8.5, eye: 0.5, design: [300, 470] },
-	tall: { W: 0.5, H: 1.78, P: 0.3, tw: 0.445, tb: 0.085, tt: 0.07, rest: -0.22, dist: 9, eye: 0.45, design: [248, 330] },
+	wide: { W: 0.5, H: 1.32, P: 0.27, tw: 0.43, tb: 0.1, tt: 0.085, rest: -0.29, dist: 8.5, eye: 0.5, design: [270, 440], mag: 1 },
+	tall: { W: 0.5, H: 1.78, P: 0.27, tw: 0.445, tb: 0.085, tt: 0.07, rest: -0.22, dist: 9, eye: 0.45, design: [240, 330], mag: 1.02 },
 };
 
 const $ = (s) => document.querySelector(s);
@@ -32,7 +32,7 @@ const root = document.documentElement;
 const world = $('.world');
 const canvas = $('#stone');
 const faces = [...document.querySelectorAll('.face')];
-const scrollers = faces.map((f) => f.querySelector('.scroll'));
+const inners = faces.map((f) => f.querySelector('.inner'));
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 const prevBtn = $('.turn.prev');
 const nextBtn = $('.turn.next');
@@ -72,6 +72,13 @@ let zoomFrom = 0;
 let zoomT0 = 0;
 let zoom = 0; // eased 0..1
 const ZOOM_DUR = 1.15;
+let zoomDist = 1;
+let zoomRise = 0.05;
+let pan = 0; // up close: the height on the tablet the camera is level with
+let panGoal = 0;
+let panTop = 0;
+let panBottom = 0;
+let panDragging = false;
 
 let pointerX = 0; // -1..1, a little parallax with a mouse
 let pointerY = 0;
@@ -342,37 +349,6 @@ function layout() {
 		(ch / 2 - (focal * (y0 + y1)) / 2 - (box.t + box.b) / 2) / (ch / 2),
 	];
 
-	// up close: square-on to the side (a breath to its right, so it is still
-	// a solid), near enough that its tablet fills the screen
-	const zbox = phone
-		? { l: 10, r: vw - 10, t: 58, b: vh - 26 }
-		: { l: 24, r: vw - 24, t: 34, b: vh - 34 };
-	const yc = (tab.t + tab.b) / 2;
-	zoomAz = REST + (phone ? 0.04 : 0.06);
-	const cx = W * Math.sin(REST);
-	const cz = W * Math.cos(REST);
-	let dz = Math.max((focal * (tab.t - tab.b)) / (zbox.b - zbox.t), (focal * 2 * tab.x) / (zbox.r - zbox.l));
-	for (let pass = 0; pass < 3; pass++) {
-		zoomEye[0] = cx + dz * Math.sin(zoomAz);
-		zoomEye[1] = yc + 0.06;
-		zoomEye[2] = cz + dz * Math.cos(zoomAz);
-		setCamera(1, 0, 0);
-		frameFor(REST);
-		x0 = y0 = 1e9;
-		x1 = y1 = -1e9;
-		for (const u of [-tab.x, tab.x])
-			for (const y of [tab.b, tab.t]) {
-				onSide(0, u, y);
-				grow(pt[0], pt[1], pt[2]);
-			}
-		const need = Math.max((focal * (x1 - x0)) / (zbox.r - zbox.l), (focal * (y1 - y0)) / (zbox.b - zbox.t));
-		dz *= need;
-	}
-	zoomSh = [
-		((zbox.l + zbox.r) / 2 - cw / 2 - (focal * (x0 + x1)) / 2) / (cw / 2),
-		(ch / 2 - (focal * (y0 + y1)) / 2 - (zbox.t + zbox.b) / 2) / (ch / 2),
-	];
-
 	// the tablet's size as text is laid out on it: about its size at rest
 	setCamera(0, 0, 0);
 	frameFor(REST);
@@ -382,7 +358,7 @@ function layout() {
 	onSide(0, 0, tab.b);
 	project(pt[0], pt[1], pt[2]);
 	const aspect = (tab.t - tab.b) / (2 * tab.x);
-	designW = Math.round(Math.min(S.design[1], Math.max(S.design[0], (proj[1] - top) / aspect)));
+	designW = Math.round(Math.min(S.design[1], Math.max(S.design[0], (proj[1] - top) / aspect / S.mag)));
 	designH = Math.round(designW * aspect);
 	const pad = Math.round(designW * (phone ? 0.07 : 0.075));
 	root.style.setProperty('--pad-x', `${pad}px`);
@@ -391,7 +367,50 @@ function layout() {
 		f.style.width = `${designW}px`;
 		f.style.height = `${designH}px`;
 	}
-	for (const s of scrollers) s.classList.toggle('more', s.scrollHeight > s.clientHeight + 2);
+	const fs = fit();
+
+	// up close: square-on to the side (a breath to its right, so it is still
+	// a solid), between the black bars that come in with it, near enough that
+	// its words are a comfortable size to read; if the tablet is then taller
+	// than the screen, the camera moves down it as you scroll
+	const bar = phone ? 52 : vh < 560 ? 36 : 48;
+	root.style.setProperty('--bar', `${bar}px`);
+	const zbox = phone
+		? { l: 10, r: vw - 10, t: bar + 8, b: vh - bar - 8 }
+		: { l: 24, r: vw - 24, t: bar + 16, b: vh - bar - 16 };
+	const scale = Math.min((phone ? 16 : 17.5) / fs, (zbox.r - zbox.l) / (designW * 1.08));
+	zoomAz = REST + (phone ? 0.035 : 0.055);
+	const th = tab.t - tab.b;
+	const cx = W * Math.sin(REST);
+	const cz = W * Math.cos(REST);
+	let dz = (focal * th) / (scale * designH);
+	const rise = 0.05;
+	for (let pass = 0; pass < 3; pass++) {
+		zoomEye[0] = cx + dz * Math.sin(zoomAz);
+		zoomEye[1] = tab.b + th / 2 + rise;
+		zoomEye[2] = cz + dz * Math.cos(zoomAz);
+		setCamera(1, 0, 0);
+		frameFor(REST);
+		onSide(0, 0, tab.t);
+		lensless(pt[0], pt[1], pt[2]);
+		const y1 = proj[1];
+		onSide(0, 0, tab.b);
+		lensless(pt[0], pt[1], pt[2]);
+		dz *= (focal * (y1 - proj[1])) / (scale * designH);
+	}
+	zoomDist = dz;
+	zoomRise = rise;
+	zoomSh = [((zbox.l + zbox.r) / 2 - cw / 2) / (cw / 2), (ch / 2 + (focal * rise) / dz - (zbox.t + zbox.b) / 2) / (ch / 2)];
+	// how far it can pan: the height of the view, at the tablet, in stone units
+	const half = (((zbox.b - zbox.t) / 2) * dz) / focal;
+	const margin = 0.035;
+	if (th / 2 + margin <= half) panTop = panBottom = tab.b + th / 2;
+	else {
+		panTop = tab.t + margin - half;
+		panBottom = tab.b - margin + half;
+	}
+	pan = panGoal = panTop;
+	zoomEye[1] = pan + rise;
 
 	// the arrows: beside the stone on a wide screen, beside the names on a phone
 	let sx0 = 1e9;
@@ -424,6 +443,23 @@ function layout() {
 
 /* ---------------------------------------------------------------- the words on the stone */
 
+/**
+ * Sizes the words to their tablets: everything on a side is set in em from
+ * one base size, which comes down a little if any side would overflow (a very
+ * short screen, or a large default font). Nothing on the stone scrolls.
+ */
+function fit() {
+	let fs = phone ? 12.5 : 13;
+	for (let pass = 0; pass < 4; pass++) {
+		root.style.setProperty('--fs', `${fs}px`);
+		let worst = 1;
+		for (const el of inners) worst = Math.max(worst, el.scrollHeight / el.clientHeight);
+		if (worst <= 1.001) break;
+		fs = Math.max(9, Math.floor((fs / worst) * 0.98 * 4) / 4);
+	}
+	return fs;
+}
+
 const lastTf = ['', '', '', ''];
 const lastOp = [-1, -1, -1, -1];
 const lastVis = [null, null, null, null];
@@ -452,14 +488,8 @@ function placeFaces() {
 			lastVis[i] = vis;
 		}
 		if (!vis) continue;
-		const corners = [
-			[-tab.x, tab.t],
-			[tab.x, tab.t],
-			[tab.x, tab.b],
-			[-tab.x, tab.b],
-		];
 		for (let k = 0; k < 4; k++) {
-			onSide(i, corners[k][0], corners[k][1]);
+			onSide(i, k === 1 || k === 2 ? tab.x : -tab.x, k < 2 ? tab.t : tab.b);
 			project(pt[0], pt[1], pt[2]);
 			q[k * 2] = proj[0];
 			q[k * 2 + 1] = proj[1];
@@ -770,6 +800,13 @@ function frame(now) {
 		lookY += (pointerY - lookY) * f;
 		if (Math.abs(pointerX - lookX) + Math.abs(pointerY - lookY) > 0.001) moved = true;
 	}
+	// up close, the camera glides to where you scrolled
+	if (pan !== panGoal) {
+		pan = still || panDragging ? panGoal : pan + (panGoal - pan) * (1 - Math.exp(-dt * 12));
+		if (Math.abs(panGoal - pan) < 1e-4) pan = panGoal;
+		moved = true;
+	}
+	zoomEye[1] = pan + zoomRise;
 	const away = 1 - zoom;
 	setCamera(zoom, still ? 0 : -lookX * 0.045 * away, still ? 0 : lookY * 0.12 * away);
 	frameFor(theta + REST);
@@ -870,7 +907,7 @@ function turn(steps) {
 	setFront(i, true);
 	if (zoomTo) {
 		markProject(null);
-		scrollers[i].scrollTop = 0;
+		panGoal = panTop;
 		if (focusIn) faces[i].focus({ preventScroll: true });
 	}
 	touch();
@@ -889,6 +926,30 @@ function markProject(li) {
 	}
 }
 
+/** Up close, moves the camera down (or up) the tablet, in stone units. */
+function panBy(d) {
+	if (panTop === panBottom) return false;
+	const g = Math.max(panBottom, Math.min(panTop, panGoal + d));
+	if (g === panGoal) return false;
+	panGoal = g;
+	wake();
+	return true;
+}
+
+/** Up close, brings an element on the side into view. */
+function panTo(el) {
+	if (panTop === panBottom || !el) return;
+	const inner = inners[front];
+	let y = 0;
+	for (let n = el; n && n !== inner; n = n.offsetParent) y += n.offsetTop;
+	const th = tab.t - tab.b;
+	const top = tab.t - (y / designH) * th;
+	const bottom = tab.t - ((y + el.offsetHeight) / designH) * th;
+	const half = (panTop - panBottom) >= 0 ? (tab.t + 0.035 - panTop) : 0;
+	if (top > panGoal + half - 0.04) panBy(top - (panGoal + half - 0.04));
+	else if (bottom < panGoal - half + 0.04) panBy(bottom - (panGoal - half + 0.04));
+}
+
 function zoomIn(li, push = true) {
 	if (zoomTo === 1) return;
 	zoomFrom = zoom;
@@ -900,8 +961,9 @@ function zoomIn(li, push = true) {
 	syncLinks();
 	markProject(li || null);
 	if (push) history.pushState({ mono: 1 }, '', `#${SLUGS[front]}`);
+	pan = panGoal = panTop;
+	if (li) panTo(li);
 	faces[front].focus({ preventScroll: true });
-	if (li) setTimeout(() => li.scrollIntoView({ block: 'nearest' }), still ? 0 : 700);
 	live.textContent = `Reading ${SECTIONS[front]}. Escape to step back.`;
 	touch();
 }
@@ -915,7 +977,6 @@ function zoomOut() {
 	const focusIn = faces[front].contains(document.activeElement) || document.activeElement === backBtn;
 	syncLinks();
 	markProject(null);
-	scrollers[front].scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' });
 	if (focusIn) tabs[front].focus({ preventScroll: true });
 	glintAt = Math.max(glintAt, performance.now() / 1000 + 4);
 	touch();
@@ -955,6 +1016,16 @@ document.addEventListener('keydown', (e) => {
 		}
 		return;
 	}
+	if (zoomTo && !onTab) {
+		// up close, the keys that scroll a page move the camera down the side
+		const page = ((innerHeight * 0.8) * zoomDist) / focal;
+		const line = (40 * zoomDist) / focal;
+		const by = { ArrowDown: line, ArrowUp: -line, PageDown: page, PageUp: -page, ' ': e.shiftKey ? -page : page, End: 99, Home: -99 }[e.key];
+		if (by !== undefined && !(e.key === ' ' && e.target instanceof Element && e.target.closest('a, button'))) {
+			if (panBy(-by)) e.preventDefault();
+			return;
+		}
+	}
 	let go = null;
 	if (e.key === 'ArrowRight') go = () => turn(1);
 	else if (e.key === 'ArrowLeft') go = () => turn(-1);
@@ -989,7 +1060,12 @@ world.addEventListener('pointermove', (e) => {
 	if (down && e.pointerId === down.id && !dragging) {
 		const dx = e.clientX - down.x;
 		const dy = e.clientY - down.y;
-		if (Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+		if (zoomTo && panTop !== panBottom && Math.abs(dy) > 7 && Math.abs(dy) > Math.abs(dx)) {
+			// up close, a vertical drag moves the camera down the side
+			panDragging = true;
+			down.pan = panGoal;
+			world.setPointerCapture(e.pointerId);
+		} else if (Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy) * 1.2) {
 			dragging = true;
 			dragTheta0 = theta;
 			omega = 0;
@@ -997,7 +1073,12 @@ world.addEventListener('pointermove', (e) => {
 			world.classList.add('grabbing');
 			lastX = e.clientX;
 			lastT = e.timeStamp;
-		} else if (Math.abs(dy) > 10) down = null;
+		} else if (Math.abs(dy) > 10 && !panDragging) down = null;
+	}
+	if (panDragging && down && e.pointerId === down.id) {
+		panGoal = Math.max(panBottom, Math.min(panTop, down.pan + ((e.clientY - down.y) * zoomDist) / focal));
+		wake();
+		return;
 	}
 	if (dragging && e.pointerId === down.id) {
 		const dt = Math.max(1, e.timeStamp - lastT);
@@ -1018,6 +1099,10 @@ function release(e) {
 	if (!down || e.pointerId !== down.id) return;
 	const d = down;
 	down = null;
+	if (panDragging) {
+		panDragging = false;
+		return;
+	}
 	if (dragging) {
 		dragging = false;
 		world.classList.remove('grabbing');
@@ -1056,6 +1141,7 @@ world.addEventListener('pointerup', release);
 world.addEventListener('pointercancel', (e) => {
 	if (!down || e.pointerId !== down.id) return;
 	down = null;
+	panDragging = false;
 	if (!dragging) return;
 	dragging = false;
 	world.classList.remove('grabbing');
@@ -1072,6 +1158,33 @@ function hover(e) {
 	const f = pick(e.clientX, e.clientY);
 	world.dataset.over = f < 0 || f > 7 ? '' : f % 4 === front ? 'front' : 'side';
 }
+
+// a wheel or trackpad: up close it moves down the side; at rest, one
+// deliberate scroll turns the stone one side
+let wheelSum = 0;
+let wheelLock = 0;
+world.addEventListener(
+	'wheel',
+	(e) => {
+		e.preventDefault();
+		const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+		if (zoomTo) {
+			panBy((-e.deltaY * k * zoomDist) / focal);
+			return;
+		}
+		if (e.timeStamp < wheelLock) return;
+		wheelSum += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * k;
+		if (Math.abs(wheelSum) > 60) {
+			turn(wheelSum > 0 ? 1 : -1);
+			wheelSum = 0;
+			wheelLock = e.timeStamp + 650;
+		}
+	},
+	{ passive: false },
+);
+
+// a link reached with Tab, up close, is brought into view
+for (const f of faces) f.addEventListener('focusin', (e) => zoomTo && panTo(e.target));
 
 world.addEventListener('pointerleave', () => {
 	pointerX = 0;
@@ -1093,6 +1206,8 @@ addEventListener('resize', () => {
 	if (history.state && history.state.mono) history.replaceState(null, '', location.href);
 	if (at > 0) target = theta = -at * Q;
 	layout();
+	// the embedded face may arrive after the first layout: fit again then
+	if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit());
 	setFront(idx(target), false);
 	// it turns into place once on arrival, which also says that it turns
 	if (!still) theta = target + 0.3;

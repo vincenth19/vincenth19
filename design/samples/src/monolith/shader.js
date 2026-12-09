@@ -170,8 +170,9 @@ void main() {
 		int u = idAt(fc + vec2(0.0, 1.0));
 		int d = idAt(fc + vec2(0.0, -1.0));
 		if (c >= 20) {
-			// the tablet's engraved edge, on the tablet's side of it
-			line = l < 20 || r < 20 || u < 20 || d < 20;
+			// the tablet's engraved edge, on the tablet's side of it: a fine,
+			// broken line, as a chisel leaves it
+			line = (l < 20 || r < 20 || u < 20 || d < 20) && mod(floor(fc.x) + floor(fc.y), 2.0) < 1.0;
 		} else {
 			line = (l != c && l < 20 && (l < 2 || l > c)) || (r != c && r < 20 && (r < 2 || r > c))
 				|| (u != c && u < 20 && (u < 2 || u > c)) || (d != c && d < 20 && d > c);
@@ -191,13 +192,14 @@ void main() {
 		vec2 out2 = max(abs(p.xz) - W, 0.0);
 		float ao = mix(0.25, 1.0, smoothstep(0.0, 0.45, length(out2)));
 		// a pool of light around the foot, leaning toward the lamp
-		float fade = 1.0 - smoothstep(0.0, 0.42, length(p.xz - normalize(uLight.xz) * 0.12) - W);
-		lum = direct * lit * ao * fade * 0.3;
+		float fade = 1.0 - smoothstep(0.0, 0.3, length(p.xz - normalize(uLight.xz) * 0.06) - W);
+		lum = direct * lit * ao * fade * 0.24;
 	}
 
 	bool on = line || lum > th;
+	bool tablet = t > 0.0 && f < 4 && onTablet(uCam + rd * t, f);
 
-	if (uSpark.z > 0.002) {
+	if (uSpark.z > 0.002 && !tablet) {
 		vec2 d = abs(fc - uSpark.xy);
 		float len = uSparkLen * uSpark.z;
 		float s = 0.0;

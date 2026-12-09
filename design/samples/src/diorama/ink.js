@@ -67,9 +67,9 @@ export const art = {
 			rays(100, 76, 30, 44, 72, 70, -78, 258, 11) +
 				`<circle class="line" cx="100" cy="35" r="4"/>` +
 				`<path class="ink" d="M96 43h8v4h-8zM92 47h16l6 6H86zM86 53h28v42a3 3 0 0 1-3 3H89a3 3 0 0 1-3-3z"/>` +
-				`<path class="paper" d="M91 58h18v34H91z"/>` +
+				`<path class="pp" d="M91 58h18v34H91z"/>` +
 				`<path class="ink" d="M100 63c4.5 6 6.5 9.5 6.5 13.5a6.5 6.5 0 0 1-13 0c0-4 2-7.5 6.5-13.5z"/>` +
-				`<path class="paper" d="M100 72c1.6 2.4 2.4 4 2.4 5.6a2.4 2.4 0 0 1-4.8 0c0-1.6.8-3.2 2.4-5.6z"/>` +
+				`<path class="pp" d="M100 72c1.6 2.4 2.4 4 2.4 5.6a2.4 2.4 0 0 1-4.8 0c0-1.6.8-3.2 2.4-5.6z"/>` +
 				`<path class="ink" d="M84 98h32l-4 6H88z"/>` +
 				strokes(52, 148, 122, 2, 6, 5),
 		),
@@ -79,7 +79,7 @@ export const art = {
 		wrap(
 			rays(100, 34, 8, 26, 58, 44, -172, -8, 23) +
 				`<path class="ink" d="M97 36h6v6h-6zM100 27l2 9h-4zM80 62a20 20 0 0 1 40 0zM80 62h40v16H80zM66 78h68v50H66zM46 70h16v58H46zM138 70h16v58h-16zM44 70l10-24 10 24zM136 70l10-24 10 24z"/>` +
-				`<path class="paper" d="M92 128v-17a8 8 0 0 1 16 0v17zM74 104v-9a3 3 0 0 1 6 0v9zM120 104v-9a3 3 0 0 1 6 0v9zM52.5 96v-10a1.5 1.5 0 0 1 3 0v10zM144.5 96v-10a1.5 1.5 0 0 1 3 0v10zM86 74v-6a2 2 0 0 1 4 0v6zM110 74v-6a2 2 0 0 1 4 0v6zM98 74v-6a2 2 0 0 1 4 0v6z"/>` +
+				`<path class="pp" d="M92 128v-17a8 8 0 0 1 16 0v17zM74 104v-9a3 3 0 0 1 6 0v9zM120 104v-9a3 3 0 0 1 6 0v9zM52.5 96v-10a1.5 1.5 0 0 1 3 0v10zM144.5 96v-10a1.5 1.5 0 0 1 3 0v10zM86 74v-6a2 2 0 0 1 4 0v6zM110 74v-6a2 2 0 0 1 4 0v6zM98 74v-6a2 2 0 0 1 4 0v6z"/>` +
 				`<path class="line" d="M28 128h144"/>` +
 				strokes(36, 164, 134, 2, 5, 9),
 		),
@@ -103,10 +103,10 @@ export const art = {
 		wrap(
 			rays(112, 58, 14, 30, 64, 46, -160, -10, 41) +
 				`<path class="ink" d="M76 128c-5-13-1-25 9-30h30c10 5 14 17 9 30zM88 90h24v8H88zM85 86h30v4H85z"/>` +
-				`<path class="paper-line" d="M83 120c-2-7 0-13 4-17"/>` +
+				`<path class="pl" d="M83 120c-2-7 0-13 4-17"/>` +
 				`<path class="line" d="M106 90C116 66 130 42 150 18"/>` +
 				`<path class="ink" d="M118 64c4-16 14-34 32-46c-2 14-9 32-22 46c-3 3-7 3-10 0z"/>` +
-				`<path class="paper-line" d="M124 58l14-6M127 50l15-8M131 42l14-9M136 34l11-8M141 27l7-5"/>` +
+				`<path class="pl" d="M124 58l14-6M127 50l15-8M131 42l14-9M136 34l11-8M141 27l7-5"/>` +
 				`<path class="line" d="M40 128h120"/>` +
 				strokes(48, 152, 134, 2, 5, 43),
 		),
@@ -116,7 +116,7 @@ export const art = {
 		wrap(
 			rays(100, 40, 10, 24, 52, 40, -170, -10, 53) +
 				`<path class="ink" d="M45 128h110v-14H45zM56 112h88V98H56zM67 96h66V82H67zM78 80h44V66H78zM88 64h24V50H88zM94 48h12l-6-9z"/>` +
-				`<path class="paper" d="M98 128v-12h4v12zM98 112v-12h4v12zM98 96v-12h4v12zM98 80v-12h4v12z"/>` +
+				`<path class="pp" d="M98 128v-12h4v12zM98 112v-12h4v12zM98 96v-12h4v12zM98 80v-12h4v12z"/>` +
 				`<path class="line" d="M28 128h144"/>` +
 				strokes(34, 166, 134, 2, 5, 59),
 		),
@@ -126,10 +126,10 @@ export const art = {
 		wrap(
 			rays(100, 84, 16, 40, 66, 56, -180, 0, 61) +
 				`<g transform="rotate(-5 100 82)">` +
-				`<path class="paper edge" d="M54 52h92v62H54z"/>` +
+				`<path class="pp edge" d="M54 52h92v62H54z"/>` +
 				`<path class="line" d="M54 52l46 34 46-34M54 114l32-26M146 114l-32-26"/>` +
 				`<circle class="ink" cx="100" cy="86" r="11.5"/>` +
-				`<path class="paper-line" d="M95.5 80.5c2.2 1.8 2.2 9.2 0 11M104.5 80.5c-2.2 1.8-2.2 9.2 0 11M98.5 86h3"/>` +
+				`<path class="pl" d="M95.5 80.5c2.2 1.8 2.2 9.2 0 11M104.5 80.5c-2.2 1.8-2.2 9.2 0 11M98.5 86h3"/>` +
 				`</g>` +
 				strokes(40, 160, 130, 2, 5, 67),
 		),

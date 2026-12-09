@@ -20,7 +20,7 @@ function entry(p, wide) {
 	const links = p.links.length ? `<p class="links">${p.links.map(link).join('<span class="dot" aria-hidden="true"> · </span>')}</p>` : '';
 	return (
 		`<article class="entry${wide ? ' wide' : ''}">` +
-		`<div class="art">${art[p.key]()}<span class="seal">${glyph(p.key)}</span></div>` +
+		`<div class="art">${art[p.key]()}</div>` +
 		`<div class="txt"><h3>${esc(p.name)}${yr}</h3><p class="cap">${esc(p.caption)}</p>${links}</div>` +
 		`</article>`
 	);
@@ -32,7 +32,7 @@ const jobs = () =>
 	`<ol class="jobs">${resume.jobs
 		.map(
 			(j) =>
-				`<li><span class="when">${esc(j.when)}</span><span class="what"><span class="role">${esc(j.role)}</span><span class="org">${esc(j.org)}${j.where ? `<span class="where"> · ${esc(j.where)}</span>` : ''}</span></span></li>`,
+				`<li><span class="when">${esc(j.when)}</span><span class="what"><span class="role">${esc(j.role)}</span><span class="org">${esc(j.org)}${j.where ? ` · <span class="where">${esc(j.where)}</span>` : ''}</span></span></li>`,
 		)
 		.join('')}</ol>`;
 
@@ -47,6 +47,9 @@ const soon = () =>
 	`<div class="soon"><h3>${esc(writing.soon.title)}</h3><p>${esc(writing.soon.body)}</p><div class="ruled" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>`;
 
 const folio = (i) => `<span class="folio" aria-hidden="true">${glyph(sections[i].id)}</span>`;
+// the small curled arrow in an outer corner: this page can be turned
+const curl = (i, side) =>
+	(side === 'r' ? i < sections.length - 1 : i > 0) ? `<span class="curl ${side}" aria-hidden="true"></span>` : '';
 
 const spread = [
 	// Projects
@@ -56,7 +59,7 @@ const spread = [
 	// Resume
 	[() => head(2, resume.note) + plate('resume'), () => jobs()],
 	// Contact
-	[() => head(3) + plate('contact') + mail(), () => socialList()],
+	[() => head(3) + `<div class="stack">${plate('contact')}${mail()}</div>`, () => socialList()],
 ];
 
 const single = [
@@ -77,8 +80,8 @@ export function page(i, side, mode) {
 	const k = `${mode}${side}${i}`;
 	let html = cache.get(k);
 	if (html) return html;
-	if (mode === 'spread') html = `<div class="pg pg-${sections[i].id}">${spread[i][side === 'l' ? 0 : 1]()}</div>${folio(i)}`;
-	else if (side === 'r') html = `<div class="pg pg-${sections[i].id} one">${single[i]()}</div>${folio(i)}`;
+	if (mode === 'spread') html = `<div class="pg pg-${sections[i].id}">${spread[i][side === 'l' ? 0 : 1]()}</div>${folio(i)}${curl(i, side)}`;
+	else if (side === 'r') html = `<div class="pg pg-${sections[i].id} one">${single[i]()}</div>${folio(i)}${curl(i, 'r')}`;
 	else html = `<div class="pg pg-left" aria-hidden="true">${plate(singleLeft[i])}</div>`;
 	cache.set(k, html);
 	return html;

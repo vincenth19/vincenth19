@@ -171,14 +171,20 @@ float traceStones(vec3 ro, vec3 rd, float tMax, int steps, out int hit, out vec3
 	return best;
 }
 
-float moon(vec3 r) {
-	float m = max(dot(r, uMoon), 0.0);
-	return pow(m, 14.0) * 0.32 + pow(m, 260.0) * 3.2;
+// the low moon's path on the water: a narrow column running toward the viewer
+float moonPath(vec3 r) {
+	float az = atan(r.x, -r.z) - atan(uMoon.x, -uMoon.z);
+	float el = asin(clamp(r.y, -1.0, 1.0)) - asin(uMoon.y);
+	return exp(-az * az / 0.0022 - el * el / 0.012);
 }
 
-float skyBase(vec3 r) {
-	float up = clamp(r.y, 0.0, 1.0);
-	return 0.07 + 0.2 * pow(1.0 - up, 4.0);
+// small, quicker waves rolling toward the viewer: they break the path into bars
+vec2 chop(vec2 p) {
+	float t = uTime;
+	vec2 g = vec2(0.04, 1.0) * cos(dot(vec2(0.04, 1.0), p) * 21.0 - t * 1.2);
+	g += vec2(-0.09, 0.996) * cos(dot(vec2(-0.09, 0.996), p) * 29.0 - t * 1.45 + 2.0) * 0.7;
+	g += vec2(0.14, 0.99) * cos(dot(vec2(0.14, 0.99), p) * 14.0 - t * 0.95 + 4.0) * 0.5;
+	return g * 0.03;
 }
 
 float shadeStone(int i, vec3 lp, vec3 rd) {
@@ -196,13 +202,14 @@ float shadeStone(int i, vec3 lp, vec3 rd) {
 	float m = max(dot(r, uMoon), 0.0);
 
 	float tx = vnoise(lp.xz * 11.0) * 0.6 + vnoise(lp.xz * 29.0 + 7.0) * 0.4;
-	float L = 0.06 + 0.07 * amb + 0.17 * dif;
-	L += face * ((tx - 0.5) * 0.05 - lp.z / b.z * 0.018);
-	L += bevel * (0.06 + 0.55 * pow(m, 5.0) + 0.25 * dif);
-	L += face * pow(m, 60.0) * 0.5;
-	L -= wall * 0.035;
+	float L = 0.07 + 0.08 * amb + 0.15 * dif;
+	// polished slate: a soft sheen toward the far edge, faint mottling
+	L += face * ((tx - 0.5) * 0.045 - lp.z / b.z * 0.035);
+	L += bevel * (0.07 + 0.42 * pow(m, 4.0) + 0.2 * dif);
+	L += face * pow(m, 80.0) * 0.1;
+	L -= wall * 0.06;
 	// lit from below by the water once lifted out of it
-	L += lift * face * (lp.z / b.z * 0.5 + 0.5) * 0.035;
+	L += lift * face * (lp.z / b.z * 0.5 + 0.5) * 0.03;
 	return max(L, 0.0);
 }
 
@@ -228,24 +235,29 @@ float shadeWater(vec3 P, vec3 rd, float dist) {
 		g = vec2(heightAt(P.xz + vec2(e.x, 0.0)) - heightAt(P.xz - vec2(e.x, 0.0)),
 			heightAt(P.xz + vec2(0.0, e.y)) - heightAt(P.xz - vec2(0.0, e.y))) / (2.0 * e) * uHGain;
 	}
+	vec2 rip = g;
 	g += swell(P.xz);
 	vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
-	float cosi = clamp(dot(-rd, n), 0.0, 1.0);
-	float fr = 0.02 + 0.98 * pow(1.0 - cosi, 5.0);
 	vec3 r = reflect(rd, n);
 
-	float base = skyBase(r);
-	float glow = moon(r);
+	// how much sky the water gives back: more as the reflection grazes
+	float graze = clamp(1.0 - r.y, 0.0, 1.0);
+	float env = 1.0;
+	vec2 gc = g + chop(P.xz);
+	vec3 rc = reflect(rd, normalize(vec3(-gc.x, 1.0, -gc.y)));
+	float path = moonPath(rc);
+	float glow = smoothstep(0.5, 0.9, path) * 0.42 + path * 0.05;
 	int si;
 	vec3 lp;
 	traceStones(P, r, 60.0, 24, si, lp);
 	if (si >= 0) {
-		base = shadeStone(si, lp, r) * 0.85;
+		env = shadeStone(si, lp, r) * 2.4;
 		glow = 0.0;
 	}
-	float k = 0.24 + fr;
-	float fog = 1.0 - smoothstep(uFog.x, uFog.y, dist);
-	float L = (0.03 + base * k) * fog + glow * k * mix(0.35, 1.0, fog);
+	float L = 0.55 * max(graze - 0.12, 0.0) * env + glow;
+	// ripple faces turned to the moon catch a little of it, the others go dark
+	L += 0.3 * -dot(rip, normalize(uMoon.xz)) * (0.4 + graze);
+	L *= 1.0 - 0.4 * smoothstep(uFog.x, uFog.y, dist);
 
 	// the stones sit in the water: a soft dark collar and a thin lit waterline
 	for (int i = 0; i < 4; i++) {
@@ -254,8 +266,8 @@ float shadeWater(vec3 P, vec3 rd, float dist) {
 		if (a <= 0.0) continue;
 		vec3 d = (P - uSP[i].xyz) * uSR[i];
 		float sd = sdRect(d.xz, uSH[i].xz, uSP[i].w);
-		L *= 1.0 - a * 0.6 * exp(-max(sd, 0.0) * 16.0);
-		L += a * 0.07 * (1.0 - smoothstep(0.0, 0.018, abs(sd)));
+		L *= 1.0 - a * 0.4 * exp(-max(sd, 0.0) * 26.0);
+		L += a * 0.08 * (1.0 - smoothstep(0.0, 0.016, abs(sd)));
 	}
 	return L;
 }
@@ -267,17 +279,17 @@ void main() {
 	int si;
 	vec3 lp;
 	traceStones(uEye, rd, min(tw, 1e4), 64, si, lp);
-	float dim = 1.0 - 0.5 * uDim;
+	float dim = 1.0 - 0.62 * uDim;
 	float L;
 	if (si >= 0) {
-		L = shadeStone(si, lp, rd) * mix(dim, 1.0, uSH[si].w);
+		L = min(shadeStone(si, lp, rd), 1.0) * mix(dim, 1.0, uSH[si].w);
 	} else if (tw < 1e4) {
-		L = shadeWater(uEye + rd * tw, rd, tw) * dim;
+		L = min(shadeWater(uEye + rd * tw, rd, tw), 1.0) * dim;
 	} else {
 		L = 0.0;
 	}
 	vec2 q = css / uView - 0.5;
-	L *= 1.0 - 0.55 * dot(q, q);
+	L = min(L, 1.0) * (1.0 - 0.55 * dot(q, q));
 	int idx = int(clamp(floor(L * 9.0 + bayer4(gl_FragCoord.xy)), 0.0, 9.0));
 	fragColor = vec4(uPal[idx], 1.0);
 }`;
