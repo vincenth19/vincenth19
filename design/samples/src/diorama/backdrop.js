@@ -72,6 +72,31 @@ export function paint(g) {
 	for (let i = 0; i < radii.length; i++) sky += `<circle cx="${r1(sx)}" cy="${r1(sy)}" r="${r1(sr * radii[i])}" fill="${C.rings[i]}"/>`;
 	sky += `<circle cx="${r1(sx)}" cy="${r1(sy)}" r="${r1(sr)}" fill="${C.sun}"/>`;
 
+	// clouds: a few long flat bars, drawn twice side by side so the drift can loop
+	let cl = '';
+	{
+		const r = (n) => {
+			const x = Math.sin(n * 127.1) * 43758.5453;
+			return x - Math.floor(x);
+		};
+		const bars = [
+			[0.08, 0.34, 300, 14],
+			[0.46, 0.62, 420, 11],
+			[0.7, 0.24, 220, 9],
+			[0.92, 0.78, 260, 12],
+		];
+		for (const [fx, fy, w, h] of bars) {
+			const ww = w * u * (0.85 + r(fx) * 0.3);
+			const hh = Math.max(5, h * u);
+			const y = Y(Math.max(14, top * fy));
+			for (const k of [0, 1]) {
+				const x = m + fx * sw + k * sw;
+				cl += `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(ww)}" height="${r1(hh)}" rx="${r1(hh / 2)}" fill="#4a1a0f"/>`;
+				cl += `<rect x="${r1(x + ww * 0.18)}" y="${r1(y - hh * 0.55)}" width="${r1(ww * 0.42)}" height="${r1(hh)}" rx="${r1(hh / 2)}" fill="#4a1a0f"/>`;
+			}
+		}
+	}
+
 	// far: the great stepped tower on the right, a low line of roofs and two domes
 	let far = '';
 	{
@@ -131,5 +156,6 @@ export function paint(g) {
 		`<path fill="${C.sill.edge}" d="M0 ${r1(st + depth)}H${W}v2H0z"/>` +
 		`<path fill="${C.sill.front}" d="M0 ${r1(st + depth + 2)}H${W}V${H}H0z"/>`;
 
-	return { sky: svg(sky), far: svg(far), mid: svg(mid), near: svg(near), margin: m, sun: { x: sx - m, y: sy - m, r: sr }, sillDepth: depth };
+	const clouds = `<svg viewBox="0 0 ${W + sw} ${H}" width="${W + sw}" height="${H}" aria-hidden="true" focusable="false">${cl}</svg>`;
+	return { sky: svg(sky), clouds, far: svg(far), mid: svg(mid), near: svg(near), driftWidth: sw, margin: m, sun: { x: sx - m, y: sy - m, r: sr }, sillDepth: depth };
 }

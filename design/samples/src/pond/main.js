@@ -241,7 +241,7 @@ function pond() {
 		settle: 0,
 		pos: new Float32Array(3),
 		R: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
-		tL: '', oL: -1, tC: '', oC: -1,
+		tL: '', oL: -1, tC: '', oC: -1, cov: 0,
 	}));
 	const sP = new Float32Array(16);
 	const sH = new Float32Array(16);
@@ -266,8 +266,8 @@ function pond() {
 				pitch: 57,
 				fov: 50,
 				cy: 0.4,
-				stonePx: clamp(w * 0.33, 100, 160),
-				anchors: [[0.27, 0.39], [0.73, 0.48], [0.29, 0.635], [0.71, 0.775]],
+				stonePx: clamp(w * 0.355, 104, 170),
+				anchors: [[0.28, 0.395], [0.72, 0.495], [0.3, 0.65], [0.7, 0.79]],
 				yaw: [0.07, -0.1, -0.05, 0.09],
 				id: [24, clamp(h * 0.09, 40, 84)],
 				moon: [0.84, 0.25],
@@ -279,7 +279,7 @@ function pond() {
 			fov: 34,
 			cy: 0.4,
 			stonePx: clamp(h * 0.165, 96, 168),
-			anchors: [[0.32, 0.52], [0.49, 0.68], [0.63, 0.48], [0.79, 0.65]],
+			anchors: [[0.18, 0.5], [0.31, 0.665], [0.44, 0.485], [0.57, 0.655]],
 			yaw: [0.08, -0.06, 0.05, -0.09],
 			id: [clamp(w * 0.07, 28, 128), clamp(h * 0.12, 36, 120)],
 			moon: [0.8, 0.13],
@@ -353,10 +353,9 @@ function pond() {
 			s.lhW = (s.lh * s.kL) / Math.max(0.3, -tmp[1]);
 
 			// where it ends up when lifted: face-on to the camera, near its own spot
-			const m = portrait ? 16 : 40;
-			const cx = portrait ? W / 2 : clamp(s.ax, s.cw / 2 + m, W - s.cw / 2 - m);
-			// on a phone it comes up just under the name; on a wide screen, beside where it lay
-			const cy = portrait ? top + s.ch / 2 : clamp(s.ay, top + s.ch / 2, bottom - s.ch / 2);
+			// on a phone it comes up across the width; on a wide screen, to the open water on the right
+			const cx = portrait ? W / 2 : clamp(Math.max(W * 0.765, W * 0.57 + spec.stonePx * 0.6 + 32 + s.cw / 2), s.cw / 2 + 24, W - s.cw / 2 - 40);
+			const cy = portrait ? top + s.ch / 2 : clamp(H * 0.53, top + s.ch / 2, bottom - s.ch / 2);
 			const dOpen = (cam.F * s.w) / s.cw;
 			atDepth(cx, cy, dOpen, tmp);
 			s.ox = tmp[0];
@@ -527,8 +526,8 @@ function pond() {
 		buttons[i].setAttribute('aria-expanded', 'true');
 		s.card.classList.add('on');
 		s.card.scrollTop = 0;
-		drop(s.fx, s.fz, s.w * 0.16, 0.5);
-		impulse(s.fx, s.fz, 0.4);
+		drop(s.fx, s.fz, s.w * 0.12, 0.32);
+		impulse(s.fx, s.fz, 0.35);
 		if (still) {
 			s.p = 1;
 			frame(performance.now());
@@ -800,50 +799,30 @@ function pond() {
 		gl.uniform1f(u.uDim, smooth(0, 1, dim));
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-		dom();
+		dom(still ? 1 : dt);
 		if (!still && !document.hidden) raf = requestAnimationFrame(frame);
 	}
 
 	/* ---------- the HTML laid onto the stones ---------- */
 
-	function dom() {
-		const o = openI >= 0 ? stones[openI] : null;
-		for (const s of stones) {
-			// the label rides on the stone's face
-			let op = 1 - smooth(0, 0.22, s.p);
-			if (op > 0.001) {
-				const hx = s.lwW / 2;
-				const hz = s.lhW / 2;
-				toScreen(s, -hx, s.hy, -hz, 0);
-				toScreen(s, hx, s.hy, -hz, 2);
-				toScreen(s, hx, s.hy, hz, 4);
-				toScreen(s, -hx, s.hy, hz, 6);
-				const tf = quadMatrix(q8, s.lw, s.lh);
-				if (tf !== s.tL) {
-					s.el.style.transform = tf;
-					s.tL = tf;
-				}
-				if (o && o !== s) {
-					const minX = Math.min(q8[0], q8[6]);
-					const maxX = Math.max(q8[2], q8[4]);
-					const minY = Math.min(q8[1], q8[3]);
-					const maxY = Math.max(q8[5], q8[7]);
-					const covered = maxX > o.ocx - 8 && minX < o.ocx + o.cw + 8 && maxY > o.ocy - 8 && minY < o.ocy + o.ch + 8;
-					op *= covered ? 1 - smooth(0.1, 0.5, o.p) : 1 - 0.55 * o.p;
-				}
-			}
-			op = Math.round(op * 100) / 100;
-			if (op !== s.oL) {
-				s.el.style.opacity = op;
-				s.oL = op;
-			}
+	const bb = new Float32Array(16); // screen box of each lifted stone: x0, y0, x1, y1
 
-			// the card is the stone's face: mapped onto it while it rises, flat once it is up
+	function dom(dt) {
+		// the card is the stone's face: mapped onto it while it rises, flat once it is up
+		for (const s of stones) {
+			const o = s.i * 4;
+			bb[o] = bb[o + 1] = 1e9;
+			bb[o + 2] = bb[o + 3] = -1e9;
 			let oc = 0;
 			if (s.p > 0.001) {
 				let tf;
-				if (s.p >= 1) tf = 'translate(' + s.ocx + 'px,' + s.ocy + 'px)';
-				else {
+				if (s.p >= 1) {
+					tf = 'translate(' + s.ocx + 'px,' + s.ocy + 'px)';
+					bb[o] = s.ocx;
+					bb[o + 1] = s.ocy;
+					bb[o + 2] = s.ocx + s.cw;
+					bb[o + 3] = s.ocy + s.ch;
+				} else {
 					const hx = s.w / 2;
 					const hz = s.d / 2;
 					toScreen(s, -hx, s.hy, -hz, 0);
@@ -851,12 +830,18 @@ function pond() {
 					toScreen(s, hx, s.hy, hz, 4);
 					toScreen(s, -hx, s.hy, hz, 6);
 					tf = quadMatrix(q8, s.cw, s.ch);
+					for (let k = 0; k < 8; k += 2) {
+						bb[o] = Math.min(bb[o], q8[k]);
+						bb[o + 1] = Math.min(bb[o + 1], q8[k + 1]);
+						bb[o + 2] = Math.max(bb[o + 2], q8[k]);
+						bb[o + 3] = Math.max(bb[o + 3], q8[k + 1]);
+					}
 				}
 				if (tf !== s.tC) {
 					s.card.style.transform = tf;
 					s.tC = tf;
 				}
-				oc = s.target === 1 ? smooth(0.55, 0.95, s.p) : smooth(0.72, 1, s.p);
+				oc = s.target === 1 ? smooth(0.4, 0.88, s.p) : smooth(0.7, 1, s.p);
 			}
 			oc = Math.round(oc * 100) / 100;
 			if (oc !== s.oC) {
@@ -866,6 +851,50 @@ function pond() {
 			const live = s.target === 1 && s.p > 0.85;
 			if (live !== s.card.classList.contains('live')) s.card.classList.toggle('live', live);
 			if (s.target === 0 && s.p < 0.5 && s.card.classList.contains('on')) s.card.classList.remove('on');
+		}
+
+		// the label rides on the stone: turned and foreshortened with it, never slanted
+		for (const s of stones) {
+			let op = 1 - smooth(0, 0.22, s.p);
+			if (op > 0.001) {
+				toScreen(s, 0, s.hy, 0, 0);
+				toScreen(s, s.lwW / 2, s.hy, 0, 2);
+				toScreen(s, 0, s.hy, s.lhW / 2, 4);
+				const ux = (q8[2] - q8[0]) * 2;
+				const uy = (q8[3] - q8[1]) * 2;
+				const len = Math.hypot(ux, uy) || 1;
+				const nx = -uy / len;
+				const ny = ux / len;
+				const h = Math.max(1, ((q8[4] - q8[0]) * nx + (q8[5] - q8[1]) * ny) * 2);
+				const ex = q8[0] - (ux + nx * h) / 2;
+				const ey = q8[1] - (uy + ny * h) / 2;
+				const tf =
+					'matrix(' + (ux / s.lw).toFixed(5) + ',' + (uy / s.lw).toFixed(5) + ',' + ((nx * h) / s.lh).toFixed(5) + ',' + ((ny * h) / s.lh).toFixed(5) + ',' + ex.toFixed(2) + ',' + ey.toFixed(2) + ')';
+				if (tf !== s.tL) {
+					s.el.style.transform = tf;
+					s.tL = tf;
+				}
+				// hidden where a lifted stone passes in front of it; quieter while one is up
+				const x0 = Math.min(ex, ex + ux, ex + nx * h, ex + ux + nx * h);
+				const x1 = Math.max(ex, ex + ux, ex + nx * h, ex + ux + nx * h);
+				const y0 = Math.min(ey, ey + uy, ey + ny * h, ey + uy + ny * h);
+				const y1 = Math.max(ey, ey + uy, ey + ny * h, ey + uy + ny * h);
+				let cover = 0;
+				let up = 0;
+				for (const t of stones) {
+					if (t === s || t.p <= s.p) continue;
+					up = Math.max(up, t.p);
+					const o = t.i * 4;
+					if (x1 > bb[o] - 14 && x0 < bb[o + 2] + 14 && y1 > bb[o + 1] - 14 && y0 < bb[o + 3] + 14) cover = 1;
+				}
+				s.cov += (cover - s.cov) * Math.min(1, dt * 30);
+				op *= (1 - s.cov) * (1 - 0.55 * up);
+			}
+			op = Math.round(op * 100) / 100;
+			if (op !== s.oL) {
+				s.el.style.opacity = op;
+				s.oL = op;
+			}
 		}
 	}
 
@@ -880,13 +909,13 @@ function pond() {
 	function stillPond() {
 		// a few rings frozen mid-spread, so the still pond is not a blank sheet
 		if (!sim.on) return;
-		const pts = [[0.2, 0.86], [0.86, 0.36], [0.56, 0.95]];
+		const pts = [[0.24, 0.84], [0.9, 0.42]];
 		for (const [fx, fy] of pts) {
 			ground(fx * W, fy * H, tmp);
-			drop(tmp[0], tmp[2], sim.cell * 2, 0.8);
+			drop(tmp[0], tmp[2], sim.cell * 1.6, 0.45);
 		}
 		simStep();
-		for (let i = 0; i < 70; i++) simStep();
+		for (let i = 0; i < 48; i++) simStep();
 	}
 
 	layout();

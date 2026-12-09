@@ -288,9 +288,10 @@ function layout() {
 
 	const vw = innerWidth;
 	const vh = innerHeight;
-	const dpr = Math.min(window.devicePixelRatio || 1, 2);
-	// one dither pixel is a whole number of device pixels, about 2 CSS px
-	// (1.5 on a phone), so it stays crisp when the browser scales it up
+	// one dither pixel is about 2 CSS px (1.5 on a phone) and a whole number of
+	// device pixels, so it stays crisp when the browser scales it up; the
+	// render is that coarse at any pixel ratio, far under a 2x canvas
+	const dpr = window.devicePixelRatio || 1;
 	const dev = Math.max(1, Math.round((phone ? 1.5 : 2) * dpr - 0.01));
 	pxCss = dev / dpr;
 	rw = Math.ceil(vw / pxCss);
@@ -413,6 +414,8 @@ function layout() {
 	zoomEye[1] = pan + rise;
 
 	// the arrows: beside the stone on a wide screen, beside the names on a phone
+	setCamera(0, 0, 0);
+	frameFor(REST);
 	let sx0 = 1e9;
 	let sx1 = -1e9;
 	let foot = -1e9;
@@ -426,11 +429,7 @@ function layout() {
 		}
 	const navY = phone ? vh - 76 : Math.min(vh - 62, foot + 22);
 	root.style.setProperty('--nav-y', `${navY}px`);
-	if (phone) {
-		root.style.setProperty('--arrow-y', `${navY + 20}px`);
-		root.style.setProperty('--arrow-l', '30px');
-		root.style.setProperty('--arrow-r', `${vw - 30}px`);
-	} else {
+	if (!phone) {
 		project(0, H * 0.42, W);
 		root.style.setProperty('--arrow-y', `${proj[1]}px`);
 		root.style.setProperty('--arrow-l', `${sx0 - 46}px`);
@@ -865,6 +864,8 @@ motion.addEventListener('change', (e) => {
 
 function setFront(i, say) {
 	const from = front;
+	// focus on the side that turns away follows to the one that comes round
+	const had = from !== i && faces[from].contains(document.activeElement);
 	front = i;
 	faces.forEach((f, k) => {
 		const on = k === i;
@@ -884,6 +885,7 @@ function setFront(i, say) {
 	nextBtn.title = SECTIONS[n];
 	prevBtn.title = SECTIONS[p];
 	syncLinks();
+	if (had) (zoomTo ? faces[i] : tabs[i]).focus({ preventScroll: true });
 	if (say && from !== i) live.textContent = `${SECTIONS[i]}, side ${i + 1} of 4`;
 	if (zoomTo && history.state && history.state.mono) history.replaceState(history.state, '', `#${SLUGS[i]}`);
 }
@@ -902,13 +904,10 @@ function syncLinks() {
 function turn(steps) {
 	target -= steps * Q;
 	if (still) theta = target;
-	const i = idx(target);
-	const focusIn = faces[front].contains(document.activeElement);
-	setFront(i, true);
+	setFront(idx(target), true);
 	if (zoomTo) {
 		markProject(null);
 		panGoal = panTop;
-		if (focusIn) faces[i].focus({ preventScroll: true });
 	}
 	touch();
 }
@@ -1123,8 +1122,10 @@ function release(e) {
 function tap(e, d) {
 	const onFront = faces[front].contains(d.target);
 	if (zoomTo) {
-		// a tap outside the side you are reading steps back
-		if (!onFront && !(d.target instanceof Element && d.target.closest('a, button'))) stepBack();
+		// a tap off the side you are reading (not on its words, nor on the
+		// stone around them) steps back
+		if (onFront || (d.target instanceof Element && d.target.closest('a, button'))) return;
+		if (pick(e.clientX, e.clientY) !== front) stepBack();
 		return;
 	}
 	if (onFront) {

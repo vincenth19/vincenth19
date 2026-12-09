@@ -85,34 +85,37 @@ function layout() {
 	const sw = scene.clientWidth;
 	const sh = scene.clientHeight;
 	if (!sw || !sh) return;
-	const single = sw < 820 || sw / sh < 1.02;
 	const sillH = Math.round(Math.min(64, Math.max(24, sh * 0.075)));
 	const sill = sh - sillH;
 	const bottom = sill + Math.round(Math.min(11, sillH * 0.36));
 	let W, H, bx, ox, tilt, persp, visL, visR;
+	let single = sw < 820 || sw / sh < 1.02;
 	if (!single) {
 		const topMin = Math.max(70, sh * 0.13);
-		H = Math.min(680, bottom - topMin);
+		H = Math.min(720, bottom - topMin);
 		W = Math.round(H * 0.72);
 		const maxW = Math.floor((sw - 170) / 2);
 		if (W > maxW) {
 			W = maxW;
 			H = Math.round(W / 0.72);
 		}
+		if (H < 380) single = true; // too short for a spread: one page, read in turn
 		bx = Math.round(sw / 2 - W);
 		ox = W;
 		tilt = 12;
 		persp = 2300;
 		visL = bx - 11;
 		visR = bx + 2 * W + 11;
-	} else {
-		const topMin = Math.max(sh * 0.1, 64);
+	}
+	if (single) {
+		// a band of sky over the page, smaller on a short screen
+		const topMin = Math.round(Math.max(34, Math.min(90, (sh - 480) * 0.36 + 34)));
 		W = Math.min(sw - 18 - 14, 470);
 		H = Math.round(Math.min(bottom - topMin, W * 1.78));
 		const spine = sw - W >= 120 ? Math.round((sw - W) / 2 + 12) : 18;
 		bx = spine - W;
 		ox = Math.round(W * 1.5);
-		tilt = 7;
+		tilt = sh < 420 ? 4 : 7;
 		persp = 1500;
 		visL = Math.max(0, bx);
 		visR = spine + W + 11;
@@ -143,6 +146,7 @@ function layout() {
 
 	const p = paint({ sw, sh, top, bottom, left: visL, right: visR, sill, single });
 	layers.sky.innerHTML = p.sky;
+	layers.cloud.innerHTML = `<div class="drift" style="--dw:${-p.driftWidth}px;animation-duration:${Math.round(p.driftWidth / 5)}s">${p.clouds}</div>`;
 	layers.far.innerHTML = p.far;
 	layers.mid.innerHTML = p.mid;
 	layers.near.innerHTML = p.near;
@@ -183,7 +187,7 @@ function placeGrabs(single, W, H, bx, by, visR) {
 // ---- the pointer: the painting slides behind, the journal turns a little toward it ----
 
 const pose = { x: 0, y: 0, tx: 0, ty: 0 };
-const DEPTH = { sky: [16, 8], far: [11, 5.5], mid: [6, 3], near: [1.2, 0.6] };
+const DEPTH = { sky: [16, 8], cloud: [14, 7], far: [11, 5.5], mid: [6, 3], near: [1.2, 0.6] };
 let poseRaf = 0;
 
 function applyPose(force) {
@@ -269,6 +273,15 @@ addEventListener('keydown', (e) => {
 	else book.turnTo(go);
 });
 
+// a link to #resume (or the back button) opens that section
+addEventListener('hashchange', () => {
+	const i = sections.findIndex((s) => `#${s.id}` === location.hash);
+	if (i >= 0 && i !== book.current) {
+		book.skipIntro();
+		book.turnTo(i);
+	}
+});
+
 // ---- start ----
 
 const fromHash = sections.findIndex((s) => `#${s.id}` === location.hash);
@@ -282,10 +295,8 @@ function start() {
 		start.t = setTimeout(layout, 80);
 	});
 	ro.observe(scene);
-	requestAnimationFrame(() => {
-		document.body.classList.remove('intro');
-		if (!reduce.matches) book.open(450, 1600);
-	});
+	if (!reduce.matches) book.open(650, 1600);
+	requestAnimationFrame(() => document.body.classList.remove('intro'));
 	addEventListener('pointerdown', () => book.skipIntro(), { once: true, capture: true });
 }
 if (document.fonts && document.fonts.ready) {

@@ -12,7 +12,7 @@
 	--ink: #0c0b0a;
 	--bone: #e6e0cf;
 	--dim: rgb(230 224 207 / 0.64);
-	--faint: rgb(230 224 207 / 0.4);
+	--faint: rgb(230 224 207 / 0.5);
 	--ghost: rgb(230 224 207 / 0.24);
 	--px: 2px;
 	--side: 44px;
@@ -42,6 +42,7 @@ button { font: inherit; color: inherit; }
 #stone { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 .no-gl #stone { visibility: hidden; }
 .world[data-over="side"] { cursor: pointer; }
+.zoomed .world { cursor: zoom-out; }
 
 .face {
 	position: absolute; left: 0; top: 0;
@@ -107,7 +108,7 @@ button { font: inherit; color: inherit; }
 .id p { color: var(--dim); margin-top: 3px; font-size: 12.5px; }
 
 /* the sides, by name, and the arrows that turn it */
-.nav { pointer-events: none; position: fixed; left: 0; right: 0; top: var(--nav-y, calc(100% - 64px)); z-index: 2; display: flex; justify-content: center; transition: opacity .5s, visibility .5s; }
+.nav { pointer-events: none; position: fixed; left: 0; right: 0; top: var(--nav-y, calc(100% - 64px)); z-index: 2; display: flex; justify-content: center; transition: opacity .5s, visibility 0s; }
 .nav [role="tablist"] { display: flex; gap: 6px; pointer-events: auto; }
 .tab {
 	appearance: none; background: none; border: 0; margin: 0; padding: 12px 10px; color: var(--faint);
@@ -115,6 +116,7 @@ button { font: inherit; color: inherit; }
 	position: relative; transition: color .3s;
 }
 .tab:hover { color: var(--dim); }
+.tab:focus-visible { outline-offset: -3px; }
 .tab[aria-selected="true"] { color: var(--bone); }
 .tab::after {
 	content: ""; position: absolute; left: 50%; bottom: 4px; width: 3px; height: 3px; margin-left: -1.5px;
@@ -127,7 +129,7 @@ button { font: inherit; color: inherit; }
 	width: 48px; height: 48px; margin: -24px 0 0 -24px;
 	display: grid; place-items: center;
 	background: none; border: 0; padding: 0;
-	cursor: pointer; opacity: .5; transition: opacity .35s, visibility .5s;
+	cursor: pointer; opacity: .5; transition: opacity .35s, visibility 0s;
 	-webkit-tap-highlight-color: transparent;
 	z-index: 2; pointer-events: auto;
 }
@@ -137,7 +139,7 @@ button { font: inherit; color: inherit; }
 @media (hover: hover) { .turn:hover { opacity: 1; } }
 .turn canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 
-.zoomed .nav, .zoomed .turn { opacity: 0; visibility: hidden; }
+.zoomed .nav, .zoomed .turn { opacity: 0; visibility: hidden; transition: opacity .4s, visibility 0s .4s; }
 .zoomed .id { opacity: 0; }
 
 /* coming up close brings in two black bars, as a film does */
@@ -169,6 +171,9 @@ button { font: inherit; color: inherit; }
 	.id h1 { font-size: 10.5px; }
 	.id p { font-size: 12px; }
 	.nav [role="tablist"] { gap: 0; }
+	/* on a phone the arrows sit either side of the names */
+	.nav { align-items: center; }
+	.turn { position: static; margin: 0; width: 44px; height: 44px; }
 	.tab { padding: 12px 7px; font-size: 10px; letter-spacing: .15em; }
 	.face h2 { margin-bottom: 1.8em; }
 	.work { gap: 1.45em; }
@@ -257,7 +262,7 @@ button { font: inherit; color: inherit; }
 
 <nav class="nav" aria-label="Sides of the stone">
 	<button class="turn prev" type="button" aria-label="Turn to Contact"></button>
-	<div role="tablist" aria-label="Sections">
+	<div role="tablist" aria-label="Sections" aria-describedby="how">
 		<button class="tab" role="tab" id="tab-0" aria-controls="face-0" aria-selected="true" type="button">Projects</button>
 		<button class="tab" role="tab" id="tab-1" aria-controls="face-1" aria-selected="false" tabindex="-1" type="button">Writing</button>
 		<button class="tab" role="tab" id="tab-2" aria-controls="face-2" aria-selected="false" tabindex="-1" type="button">Resume</button>

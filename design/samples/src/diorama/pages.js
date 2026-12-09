@@ -68,7 +68,6 @@ const single = [
 	() => head(2, resume.note) + jobs(),
 	() => head(3) + mail() + socialList(),
 ];
-const singleLeft = ['superspace', 'writing', 'resume', 'contact'];
 
 const cache = new Map();
 
@@ -82,7 +81,7 @@ export function page(i, side, mode) {
 	if (html) return html;
 	if (mode === 'spread') html = `<div class="pg pg-${sections[i].id}">${spread[i][side === 'l' ? 0 : 1]()}</div>${folio(i)}${curl(i, side)}`;
 	else if (side === 'r') html = `<div class="pg pg-${sections[i].id} one">${single[i]()}</div>${folio(i)}${curl(i, 'r')}`;
-	else html = `<div class="pg pg-left" aria-hidden="true">${plate(singleLeft[i])}</div>`;
+	else html = `${folio(i)}`; // mostly off screen: a plain page
 	cache.set(k, html);
 	return html;
 }

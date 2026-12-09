@@ -175,7 +175,7 @@ float traceStones(vec3 ro, vec3 rd, float tMax, int steps, out int hit, out vec3
 float moonPath(vec3 r) {
 	float az = atan(r.x, -r.z) - atan(uMoon.x, -uMoon.z);
 	float el = asin(clamp(r.y, -1.0, 1.0)) - asin(uMoon.y);
-	return exp(-az * az / 0.0022 - el * el / 0.012);
+	return exp(-az * az / 0.0022 - el * el / 0.008);
 }
 
 // small, quicker waves rolling toward the viewer: they break the path into bars
@@ -186,6 +186,8 @@ vec2 chop(vec2 p) {
 	g += vec2(0.14, 0.99) * cos(dot(vec2(0.14, 0.99), p) * 14.0 - t * 0.95 + 4.0) * 0.5;
 	return g * 0.03;
 }
+
+float gEdge = 0.0; // set by shadeStone: 1 on a lit rim, drawn without dither
 
 float shadeStone(int i, vec3 lp, vec3 rd) {
 	vec3 b = uSH[i].xyz;
@@ -208,8 +210,11 @@ float shadeStone(int i, vec3 lp, vec3 rd) {
 	L += bevel * (0.07 + 0.42 * pow(m, 4.0) + 0.2 * dif);
 	L += face * pow(m, 80.0) * 0.1;
 	L -= wall * 0.06;
-	// lit from below by the water once lifted out of it
-	L += lift * face * (lp.z / b.z * 0.5 + 0.5) * 0.03;
+	// once lifted, the face settles to one even slate tone for the text on it,
+	// lighter at the top edge and lit from below by the water
+	float lifted = lift * face;
+	L = mix(L, 0.236 - lp.z / b.z * 0.012 + (tx - 0.5) * 0.02, lifted);
+	gEdge = step(0.35, bevel) * step(0.16, L);
 	return max(L, 0.0);
 }
 
@@ -290,6 +295,7 @@ void main() {
 	}
 	vec2 q = css / uView - 0.5;
 	L = min(L, 1.0) * (1.0 - 0.55 * dot(q, q));
-	int idx = int(clamp(floor(L * 9.0 + bayer4(gl_FragCoord.xy)), 0.0, 9.0));
+	float th = si >= 0 && gEdge > 0.5 ? 0.5 : bayer4(gl_FragCoord.xy);
+	int idx = int(clamp(floor(L * 9.0 + th), 0.0, 9.0));
 	fragColor = vec4(uPal[idx], 1.0);
 }`;

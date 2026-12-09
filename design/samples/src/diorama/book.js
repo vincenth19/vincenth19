@@ -29,6 +29,9 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 		`<div class="paper l static"><div class="content"></div><div class="cast"></div></div>` +
 		`<div class="paper r static"><div class="content"></div><div class="cast"></div></div>`;
 
+	// closed from the first paint, so nothing of the open book shows before the cover lifts
+	if (!reduce.matches) root.classList.add('closed');
+
 	const el = {
 		pl: root.querySelector('.paper.l .content'),
 		pr: root.querySelector('.paper.r .content'),
@@ -70,8 +73,9 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 	// ---- leaves ----
 
 	function face(html, side, strip) {
-		const off = side === 'r' ? -strip / N : -(N - 1 - strip) / N;
-		return `<div class="face ${side === 'r' ? 'f' : 'b'}"><div class="paper ${side}" style="left:calc(var(--W) * ${off})"><div class="content">${html}</div></div><i class="shade"></i></div>`;
+		// each face reaches 1px into the next strip so no seam shows between them
+		const off = side === 'r' ? `calc(var(--W) * ${-strip / N})` : `calc(var(--W) * ${-(N - 1 - strip) / N}${strip < N - 1 ? ' + 1px' : ''})`;
+		return `<div class="face ${side === 'r' ? 'f' : 'b'}"><div class="paper ${side}" style="left:${off}"><div class="content">${html}</div></div><i class="shade"></i></div>`;
 	}
 
 	function makeLeaf(k, cover) {
@@ -94,6 +98,7 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 					`<div class="face b coverback"><div class="paper l"><div class="content">${back}</div></div><i class="shade"></i></div>`;
 			} else {
 				if (s > 0) seg.style.left = `calc(var(--W) / ${N})`;
+				if (s === n - 1) seg.className = 'seg end';
 				seg.innerHTML = face(front, 'r', s) + face(back, 'l', s);
 			}
 			const sh = seg.querySelectorAll(':scope > .face > .shade');
@@ -114,7 +119,7 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 			a = ((LZ - d) / LZ) * 0.5;
 		} else {
 			bg = 'l';
-			a = ((d - LZ) / (1 - LZ)) * 0.22;
+			a = ((d - LZ) / (1 - LZ)) * 0.15;
 		}
 		const node = o[which];
 		const key = which + 's';
@@ -368,7 +373,9 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 		drag.hist.push([e.timeStamp, e.clientX]);
 		if (drag.hist.length > 6) drag.hist.shift();
 		if (drag.reduced) return;
-		T.g = clamp01((-dx * drag.dir) / (pageW * 0.95));
+		// the page's free edge follows the hand: edge x = spine + W cos(angle)
+		const u = (-dx * drag.dir) / pageW;
+		T.g = mode === 'single' && drag.dir < 0 ? clamp01(u * 0.9) : Math.acos(Math.max(-1, Math.min(1, 1 - u))) / Math.PI;
 		apply();
 		e.preventDefault();
 	}
@@ -421,7 +428,7 @@ export function createBook(root, { count, onSection, onTurnEnd, surface, grabs }
 	// ---- the cover opening, once ----
 
 	function open(delay = 300, dur = 1500) {
-		if (reduce.matches) return;
+		if (reduce.matches) return root.classList.remove('closed');
 		root.classList.add('closed');
 		const L = makeLeaf(cur, true);
 		L.zR = 4;
