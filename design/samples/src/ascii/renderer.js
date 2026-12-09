@@ -1,6 +1,5 @@
 import { makeAtlas } from './atlas.js';
-import { D } from './cam.js';
-import { GLYPH, PRESENT, SCENE, VERT } from './shaders.js';
+import { PART, PRESENT, VERT } from './shaders.js';
 
 const hex = (h) => [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16) / 255);
 
@@ -26,52 +25,40 @@ function program(gl, fs) {
 	return { p, u };
 }
 
-function target(gl, w, h) {
-	const tex = gl.createTexture();
-	gl.bindTexture(gl.TEXTURE_2D, tex);
-	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-	const fbo = gl.createFramebuffer();
-	gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-	return { tex, fbo };
-}
-
 /**
- * The ASCII renderer. `resize` when the canvas box or the cell size changes;
- * `render(view)` draws one frame. Everything it hands the GPU per frame is a
- * scalar or a preallocated array: nothing is allocated while it runs.
+ * The ASCII renderer for the parts. The canvas is a band of the page a little
+ * taller than the window (main.js moves it as you scroll); each frame clears it
+ * and draws only the parts in it, each inside its own box.
+ *
+ *   resize(W, H, cw, ch)   the canvas in device px, a cell in device px
+ *   begin()                clears
+ *   part(u)                one part: u holds its uniforms and its box in cells
+ *   present()              turns the cells of every part drawn into glyphs
+ *
+ * Nothing is allocated per frame.
  */
-export function createRenderer(canvas, colors) {
+export function createRenderer(canvas, colors, maxParts) {
 	const gl = canvas.getContext('webgl2', {
-		alpha: false,
+		alpha: true,
+		premultipliedAlpha: true,
 		antialias: false,
 		depth: false,
 		stencil: false,
-		premultipliedAlpha: false,
 		preserveDrawingBuffer: false,
 		powerPreference: 'default',
 	});
 	if (!gl) return null;
 
-	let scene;
-	let glyph;
+	let part;
 	let present;
 	try {
-		scene = program(gl, SCENE);
-		glyph = program(gl, GLYPH);
+		part = program(gl, PART);
 		present = program(gl, PRESENT);
 	} catch (e) {
 		console.warn(e);
 		return null;
 	}
 	const vao = gl.createVertexArray();
-
-	const bg = hex(colors.bg);
 	const ink = hex(colors.ink);
 	const low = hex(colors.low);
 	const accent = hex(colors.accent);
@@ -82,38 +69,20 @@ export function createRenderer(canvas, colors) {
 	let ch = 0;
 	let cols = 0;
 	let rows = 0;
-	let sceneT = null;
-	let glyphT = null;
+	let cellTex = null;
+	let cellFbo = null;
 	let atlasTex = null;
-	let lut = null;
+	let glyphVec = null;
+	// the boxes drawn this frame, in cells: x0, y0, x1, y1
+	const boxes = new Int32Array(maxParts * 4);
+	let nBoxes = 0;
 
-	const cam = new Float32Array(9);
-	const obj = new Float32Array(9);
-	const camPos = new Float32Array(3);
-	// the sheet's curl: the radians it turns through, fixed
-	const curlSpan = 3.3;
-	const curlRot = -(Math.PI / 2 - (-Math.PI / 2 + curlSpan / 2));
-	const curlS = Math.sin(curlSpan / 2);
-	const curlC = Math.cos(curlSpan / 2);
-
-	function free() {
-		for (const t of [sceneT, glyphT]) {
-			if (!t) continue;
-			gl.deleteTexture(t.tex);
-			gl.deleteFramebuffer(t.fbo);
-		}
-	}
-
-	function resize(cssW, cssH, dpr, cellW, cellH) {
-		const w = Math.max(1, Math.round(cssW * dpr));
-		const h = Math.max(1, Math.round(cssH * dpr));
-		const ncw = Math.max(3, Math.round(cellW * dpr));
-		const nch = Math.max(5, Math.round(cellH * dpr));
-		if (ncw !== cw || nch !== ch || !atlasTex) {
-			cw = ncw;
-			ch = nch;
+	function resize(w, h, cellW, cellH) {
+		if (cellW !== cw || cellH !== ch || !atlasTex) {
+			cw = cellW;
+			ch = cellH;
 			const a = makeAtlas(cw, ch);
-			lut = a.lut;
+			glyphVec = a.vec;
 			if (atlasTex) gl.deleteTexture(atlasTex);
 			atlasTex = gl.createTexture();
 			gl.bindTexture(gl.TEXTURE_2D, atlasTex);
@@ -124,109 +93,115 @@ export function createRenderer(canvas, colors) {
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-			W = 0; // force the targets to follow
+			gl.useProgram(part.p);
+			gl.uniform4fv(part.u.uGlyph, glyphVec);
+			W = 0;
 		}
 		if (w === W && h === H) return;
 		W = w;
 		H = h;
 		canvas.width = W;
 		canvas.height = H;
-		const nc = Math.ceil(W / cw);
-		const nr = Math.ceil(H / ch);
-		if (nc !== cols || nr !== rows || !sceneT) {
-			free();
-			cols = nc;
-			rows = nr;
-			sceneT = target(gl, cols, rows);
-			glyphT = target(gl, cols, rows);
+		cols = Math.ceil(W / cw);
+		rows = Math.ceil(H / ch);
+		if (cellTex) {
+			gl.deleteTexture(cellTex);
+			gl.deleteFramebuffer(cellFbo);
 		}
+		cellTex = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_2D, cellTex);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+		cellFbo = gl.createFramebuffer();
+		gl.bindFramebuffer(gl.FRAMEBUFFER, cellFbo);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cellTex, 0);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+	}
+
+	function begin() {
+		gl.bindVertexArray(vao);
+		gl.disable(gl.SCISSOR_TEST);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, cellFbo);
+		gl.viewport(0, 0, cols, rows);
+		gl.clearColor(0, 0, 0, 0);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		gl.useProgram(part.p);
+		const u = part.u;
+		gl.uniform2f(u.uCellPx, cw, ch);
+		gl.enable(gl.SCISSOR_TEST);
+		nBoxes = 0;
 	}
 
 	/**
-	 * view: cx, cy (css px from the canvas's top left: where the world origin
-	 * lands), pxu (css px per world unit at the origin), dpr, yaw, elev,
-	 * w0..w3, dom, focus, lift, slideX, slideZ, py, ph, ry, rh, wy, ringY,
-	 * depth, bound.
+	 * v: cx, cy (device px, GL origin: where the camera looks), focal, d, elev,
+	 * obj (Float32Array 9), tx, ty, tz, lx, ly, lz, kind, size (Float32Array 3),
+	 * r, bright, accent, gamma, contrast, and its box in device px: bx0, by0,
+	 * bx1, by1.
 	 */
-	function render(v) {
-		if (!sceneT) return;
-		gl.bindVertexArray(vao);
-
-		// camera on a circle around the origin, looking slightly down at it
-		const se = Math.sin(v.elev);
-		const ce = Math.cos(v.elev);
-		camPos[0] = 0;
-		camPos[1] = D * se;
-		camPos[2] = D * ce;
-		// columns: right (1,0,0), up (0,ce,-se), forward (0,-se,-ce)
-		cam[0] = 1; cam[1] = 0; cam[2] = 0;
-		cam[3] = 0; cam[4] = ce; cam[5] = -se;
-		cam[6] = 0; cam[7] = -se; cam[8] = -ce;
-
-		const c = Math.cos(-v.yaw);
-		const s = Math.sin(-v.yaw);
-		obj[0] = c; obj[1] = 0; obj[2] = -s;
-		obj[3] = 0; obj[4] = 1; obj[5] = 0;
-		obj[6] = s; obj[7] = 0; obj[8] = c;
-
-		// 1. the scene, one fragment per cell
-		gl.bindFramebuffer(gl.FRAMEBUFFER, sceneT.fbo);
-		gl.viewport(0, 0, cols, rows);
-		gl.useProgram(scene.p);
-		const u = scene.u;
-		gl.uniform2f(u.uCellPx, cw, ch);
-		gl.uniform2f(u.uCenter, v.cx * v.dpr, H - v.cy * v.dpr);
-		gl.uniform1f(u.uFocal, v.pxu * v.dpr * D);
-		gl.uniform3fv(u.uCamPos, camPos);
-		gl.uniformMatrix3fv(u.uCam, false, cam);
-		gl.uniformMatrix3fv(u.uObj, false, obj);
-		gl.uniform4f(u.uW, v.w0, v.w1, v.w2, v.w3);
-		gl.uniform1f(u.uDom, v.dom);
-		gl.uniform1f(u.uFocus, v.focus);
-		gl.uniform1f(u.uLift, v.lift);
-		gl.uniform2f(u.uSlide, v.slideX, v.slideZ);
-		gl.uniform3fv(u.uPY, v.py);
-		gl.uniform1fv(u.uRY, v.ry);
-		gl.uniform1f(u.uWY, v.wy);
-		gl.uniform1f(u.uCY, v.ringY);
-		gl.uniform3fv(u.uPH, v.ph);
-		gl.uniform1fv(u.uRH, v.rh);
-		gl.uniform1f(u.uDepth, v.depth);
-		gl.uniform3fv(u.uBound, v.bound);
-		gl.uniform1f(u.uCurlRot, curlRot);
-		gl.uniform2f(u.uCurlSC, curlS, curlC);
+	function drawPart(v) {
+		let x0 = Math.floor(v.bx0 / cw);
+		let y0 = Math.floor(v.by0 / ch);
+		let x1 = Math.ceil(v.bx1 / cw);
+		let y1 = Math.ceil(v.by1 / ch);
+		if (x0 < 0) x0 = 0;
+		if (y0 < 0) y0 = 0;
+		if (x1 > cols) x1 = cols;
+		if (y1 > rows) y1 = rows;
+		if (x1 <= x0 || y1 <= y0 || nBoxes >= boxes.length / 4) return;
+		const k = nBoxes * 4;
+		boxes[k] = x0;
+		boxes[k + 1] = y0;
+		boxes[k + 2] = x1;
+		boxes[k + 3] = y1;
+		nBoxes++;
+		gl.scissor(x0, y0, x1 - x0, y1 - y0);
+		const u = part.u;
+		gl.uniform2f(u.uCenter, v.cx, v.cy);
+		gl.uniform1f(u.uFocal, v.focal);
+		gl.uniform1f(u.uD, v.d);
+		gl.uniform1f(u.uElev, v.elev);
+		gl.uniformMatrix3fv(u.uObj, false, v.obj);
+		gl.uniform3f(u.uT, v.tx, v.ty, v.tz);
+		gl.uniform3f(u.uL, v.lx, v.ly, v.lz);
+		gl.uniform1i(u.uKind, v.kind);
+		gl.uniform3fv(u.uSize, v.size);
+		gl.uniform1f(u.uR, v.r);
+		gl.uniform1f(u.uBright, v.bright);
+		gl.uniform1f(u.uAccent, v.accent);
+		gl.uniform1f(u.uGamma, v.gamma);
+		gl.uniform1f(u.uContrast, v.contrast);
 		gl.drawArrays(gl.TRIANGLES, 0, 3);
+	}
 
-		// 2. one character per cell
-		gl.bindFramebuffer(gl.FRAMEBUFFER, glyphT.fbo);
-		gl.useProgram(glyph.p);
-		const g = glyph.u;
-		gl.activeTexture(gl.TEXTURE0);
-		gl.bindTexture(gl.TEXTURE_2D, sceneT.tex);
-		gl.uniform1i(g.uScene, 0);
-		gl.uniform1iv(g.uLut, lut);
-		gl.uniform1f(g.uFocusId, v.focus >= 0 ? v.focus + 2 : -1);
-		gl.uniform1f(g.uAccent, v.lift);
-		gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-		// 3. the characters, at full resolution
+	function finish() {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.viewport(0, 0, W, H);
+		gl.disable(gl.SCISSOR_TEST);
+		gl.clearColor(0, 0, 0, 0);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		if (nBoxes === 0) return;
 		gl.useProgram(present.p);
 		const p = present.u;
 		gl.activeTexture(gl.TEXTURE0);
-		gl.bindTexture(gl.TEXTURE_2D, glyphT.tex);
-		gl.uniform1i(p.uGlyphs, 0);
+		gl.bindTexture(gl.TEXTURE_2D, cellTex);
+		gl.uniform1i(p.uCells, 0);
 		gl.activeTexture(gl.TEXTURE1);
 		gl.bindTexture(gl.TEXTURE_2D, atlasTex);
 		gl.uniform1i(p.uAtlas, 1);
 		gl.uniform2i(p.uCell, cw, ch);
-		gl.uniform3f(p.uBg, bg[0], bg[1], bg[2]);
 		gl.uniform3f(p.uInk, ink[0], ink[1], ink[2]);
 		gl.uniform3f(p.uLow, low[0], low[1], low[2]);
 		gl.uniform3f(p.uAccentCol, accent[0], accent[1], accent[2]);
-		gl.drawArrays(gl.TRIANGLES, 0, 3);
+		gl.enable(gl.SCISSOR_TEST);
+		for (let i = 0; i < nBoxes; i++) {
+			const k = i * 4;
+			gl.scissor(boxes[k] * cw, boxes[k + 1] * ch, (boxes[k + 2] - boxes[k]) * cw, (boxes[k + 3] - boxes[k + 1]) * ch);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+		}
 	}
 
-	return { gl, resize, render, get cells() { return [cols, rows]; } };
+	return { gl, resize, begin, part: drawPart, present: finish };
 }

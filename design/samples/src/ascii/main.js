@@ -1,447 +1,434 @@
-import { D, heightFor } from './cam.js';
 import { createRenderer } from './renderer.js';
 
-const SECTIONS = ['projects', 'writing', 'resume', 'contact'];
-const LABEL = {
-	projects: 'Three slabs, one beside each project, drawn in characters. Drag to turn it to the next section.',
-	writing: 'A blank sheet of paper, its far end curling up, drawn in characters. Drag to turn it to the next section.',
-	resume: 'Five steps, one beside each job, the newest the highest, drawn in characters. Drag to turn it to the next section.',
-	contact: 'A standing ring, drawn in characters. Drag to turn it to the next section.',
-};
+/**
+ * The page is one column of words; beside every project, the writing and every
+ * job stands a part, drawn in characters on one canvas behind the words.
+ *
+ *   scroll   the parts are tied to where their words are: an item coming up
+ *            into view has its part rise, turn to rest and its shading resolve;
+ *            back down, the reverse. Each part's camera height follows where it
+ *            is on the screen, so a part low on the screen shows more of its top.
+ *   tap      an item (its words or its part) pulls its drawer out towards you,
+ *            turned to face you, and opens its details under its words. Again,
+ *            elsewhere or Esc pushes it back. One open at a time.
+ *   light    follows the pointer or the finger, slowly; on a touch screen left
+ *            alone it drifts.
+ */
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-const stacked = matchMedia('(max-width: 820px), (max-aspect-ratio: 1/1)');
-const hover = matchMedia('(hover: hover) and (pointer: fine)');
+const touchFirst = matchMedia('(hover: none)');
+const phoneQ = matchMedia('(max-width: 720px)');
 
 const canvas = document.getElementById('gl');
-const tabs = [...document.querySelectorAll('[role="tab"]')];
-const panels = SECTIONS.map((s) => document.getElementById(`p-${s}`));
-const items = {
-	projects: [...panels[0].querySelectorAll('[data-part]')],
-	resume: [...panels[2].querySelectorAll('[data-part]')],
+
+const D = 9; // the camera's distance from a part, world units
+const MARGIN = 0.4; // the canvas reaches this many windows above and below
+const RISE = 0.34; // how far a part rises as it settles, world units
+const SETTLE_TURN = 0.6; // and how far it turns
+const PULL = 0.62; // how far an open drawer comes towards you
+const YAW = -0.46; // the turn every part rests at
+const ELEV = 0.44; // the camera's height, as an angle, for a part mid-screen
+
+// half extents (for the sheet, y is its curl's radius) and how big the shape
+// is on screen at rest, in world units, for fitting it to the slot
+const SHAPES = {
+	drawer: { kind: 0, size: [0.86, 0.25, 0.5], spanW: 2.0, spanH: 0.86 },
+	plaque: { kind: 0, size: [0.86, 0.16, 0.42], spanW: 1.95, spanH: 0.7 },
+	sheet: { kind: 1, size: [0.74, 0.2, 0.6], spanW: 1.85, spanH: 0.86 },
 };
 
-const renderer = createRenderer(canvas, {
-	bg: '#0b0b0a',
-	ink: '#dcd6c9',
-	low: '#57534a',
-	accent: '#e2a05a',
+const items = [...document.querySelectorAll('.item')].map((li, i) => {
+	const shape = SHAPES[li.dataset.shape] || SHAPES.drawer;
+	const s = shape.size;
+	return {
+		i,
+		li,
+		btn: li.querySelector('.row'),
+		det: li.querySelector('.det'),
+		slot: li.querySelector('.slot'),
+		kind: shape.kind,
+		shape,
+		size: Float32Array.from(s),
+		r: Math.hypot(s[0], s[1] * (shape.kind === 1 ? 2.2 : 1), s[2]) + 0.06,
+		// each part rests a little differently, as if set down by hand
+		twist: [0.05, -0.04, 0.02, -0.03, 0.04, -0.05, 0.03, -0.02, 0.05][i % 9],
+		x: 0,
+		y: 0,
+		w: 0,
+		h: 0,
+		p: reduce.matches ? 1 : 0, // settled, 0..1
+		pv: 0,
+		lift: 0, // pulled out, 0..1
+		lv: 0,
+		born: 0,
+	};
 });
+items.forEach((it) => (it.li.dataset.i = String(it.i)));
+
+const renderer = createRenderer(
+	canvas,
+	{ ink: '#dcd6c9', low: '#4f4b43', accent: '#e2a05a' },
+	items.length,
+);
 if (!renderer) document.documentElement.classList.add('no-gl');
 
 // ---- state -------------------------------------------------------------
 
-let section = SECTIONS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'projects';
-let focus = -1; // the hovered or tapped project or job
-
-let ELEV = 0.46; // set per layout in measure()
-const REST = -0.45; // the turn every shape rests at (or that plus half turns)
-const SWAY = 0.07; // how far it drifts either side while idle, radians
-const SWAY_T = 26; // seconds for one drift there and back
-const PI = Math.PI;
-
-const a = {
-	rest: REST, // where the object settles; moves by half turns
-	yaw: REST,
-	vel: 0, // extra turn from a flick, decays
-	t: 0, // idle clock for the drift
-	elev: ELEV,
-	elevT: ELEV,
-	tilt: 0,
-	tiltT: 0,
-	w: [0, 0, 0, 0],
-	shown: -1, // the part that is slid out
-	lift: 0,
-};
-a.w[SECTIONS.indexOf(section)] = 1;
-
-// where each shape's parts sit, world y, worked out from the words
-const place = {
-	py: new Float32Array(3),
-	ph: new Float32Array(3),
-	ry: new Float32Array(5),
-	rh: new Float32Array(5),
-	wy: 0,
-	ringY: 0,
-	// each shape's extent in y, for the bounding cylinder
-	span: [new Float32Array(2), new Float32Array(2), new Float32Array(2), new Float32Array(2)],
-};
-
-const view = {
-	cx: 0, cy: 0, pxu: 100, dpr: 1,
-	yaw: REST, elev: ELEV,
-	w0: 1, w1: 0, w2: 0, w3: 0, dom: 0,
-	focus: -1, lift: 0, slideX: -1, slideZ: 0,
-	py: place.py, ph: place.ph, ry: place.ry, rh: place.rh, wy: 0, ringY: 0,
-	depth: 0.4,
-	bound: new Float32Array([1.2, -1, 1]),
-};
-
+let open = -1;
+let peek = -1;
 let dirty = true;
-let dragging = false;
 
-// ---- tabs ----------------------------------------------------------------
+const geo = {
+	dpr: 1,
+	cw: 0,
+	ch: 0,
+	left: 0,
+	top: -1e9,
+	W: 0,
+	H: 0,
+	vh: 0,
+	row: 70,
+	pxu: 60,
+};
 
-function show(s) {
-	for (const t of tabs) {
-		const on = t.dataset.s === s;
-		t.setAttribute('aria-selected', String(on));
-		t.tabIndex = on ? 0 : -1;
+// the pointer (or finger) the light follows, in window px
+const ptr = { x: 0, y: 0, tx: 0, ty: 0, last: -1e9, t: 0 };
+function restPointer() {
+	ptr.tx = innerWidth * 0.3;
+	ptr.ty = innerHeight * 0.22;
+}
+restPointer();
+ptr.x = ptr.tx;
+ptr.y = ptr.ty;
+
+// one part's uniforms, reused for every part, every frame
+const v = {
+	cx: 0, cy: 0, focal: 0, d: D, elev: ELEV,
+	obj: new Float32Array(9),
+	tx: 0, ty: 0, tz: 0,
+	lx: 0, ly: 0, lz: 0,
+	kind: 0, size: null, r: 1,
+	bright: 1, accent: 0, gamma: 1.25, contrast: 1.7,
+	bx0: 0, by0: 0, bx1: 0, by1: 0,
+};
+
+// ---- opening and closing ----------------------------------------------------
+
+function setOpen(i) {
+	if (open === i) return;
+	open = i;
+	for (const it of items) {
+		const on = it.i === i;
+		it.btn.setAttribute('aria-expanded', String(on));
+		it.li.classList.toggle('open', on);
+		it.det.inert = !on;
 	}
-	for (const p of panels) {
-		const on = p.id === `p-${s}`;
-		p.classList.toggle('on', on);
-		p.inert = !on;
-	}
-	canvas.setAttribute('aria-label', LABEL[s]);
-}
-
-/** Opens a section. The object turns half way round to show it: forwards
- * (to the left) for a later section, back for an earlier one. */
-function select(s, { moveFocus = false, dir = 0 } = {}) {
-	if (s === section) return;
-	const from = SECTIONS.indexOf(section);
-	const to = SECTIONS.indexOf(s);
-	section = s;
-	show(s);
-	if (moveFocus) tabs[to].focus();
-	try {
-		history.replaceState(null, '', `#${s}`);
-	} catch {}
-	setFocus(-1);
-	const d = dir || (to > from ? 1 : -1);
-	a.rest -= d * PI;
-	a.vel = 0;
-	if (reduce.matches) a.yaw = a.rest;
-	fit();
 	wake();
 }
 
-for (const t of tabs) t.addEventListener('click', () => select(t.dataset.s));
-document.querySelector('[role="tablist"]').addEventListener('keydown', (e) => {
-	const i = SECTIONS.indexOf(section);
-	let n = -1;
-	if (e.key === 'ArrowRight') n = (i + 1) % 4;
-	else if (e.key === 'ArrowLeft') n = (i + 3) % 4;
-	else if (e.key === 'Home') n = 0;
-	else if (e.key === 'End') n = 3;
-	if (n < 0) return;
-	e.preventDefault();
-	select(SECTIONS[n], { moveFocus: true, dir: e.key === 'ArrowLeft' || e.key === 'Home' ? -1 : 1 });
-});
-show(section);
-
-// a project or a job, hovered or focused, slides its slab or step out
-// towards it and lights it in the accent
-function setFocus(i) {
-	if (focus === i) return;
-	focus = i;
-	for (const li of document.querySelectorAll('[data-part].on')) li.classList.remove('on');
-	if (i >= 0) items[section]?.[i]?.classList.add('on');
+function setPeek(i) {
+	if (peek === i) return;
+	if (peek >= 0) items[peek].li.classList.remove('peek');
+	peek = i;
+	if (i >= 0) items[i].li.classList.add('peek');
 	wake();
 }
-for (const list of Object.values(items)) {
-	for (const li of list) {
-		const i = Number(li.dataset.part);
-		li.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && setFocus(i));
-		li.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && setFocus(-1));
-		li.addEventListener('focusin', () => setFocus(i));
-		li.addEventListener('focusout', () => setFocus(-1));
-	}
-}
 
-// ---- fitting the object to the words --------------------------------------
-
-let cssW = 0;
-let cssH = 0;
-let top = 0; // the canvas's top, page px
-// the band of each item, canvas px, for picking a part by pointer height
-const bands = { projects: new Float32Array(6), resume: new Float32Array(10) };
-
-/** The object's parts take the heights of the words they stand for. Reads the
- * layout, so it runs on resize and on a section change, never per frame. */
-function fit() {
-	if (!renderer) return;
-	const r = canvas.getBoundingClientRect();
-	top = r.top + scrollY;
-	const focal = view.pxu * view.dpr * D;
-	// world z of an object-space point once the object rests
-	const cr = Math.cos(a.rest);
-	const sr = Math.sin(a.rest);
-	const zAt = (ox, oz) => -sr * ox + cr * oz;
-	const mid = (el) => {
-		const b = el.getBoundingClientRect();
-		return (b.top + b.bottom) / 2 - r.top;
-	};
-	// the camera looks at the middle of the open section's words; every shape
-	// is placed from there, so a change of section never moves the old one
-	view.cy = mid(panels[SECTIONS.indexOf(section)]);
-	const yAt = (cssY, z) => heightFor((view.cy - cssY) * view.dpr, z, focal, ELEV);
-	// a part is about half as tall as its words
-	const k = stacked.matches ? 0.44 : 0.42;
-	const half = (h) => (k * h) / 2 / view.pxu / Math.cos(ELEV);
-
-	const pz = [zAt(-0.03, 0.02), zAt(0.05, -0.03), zAt(-0.03, 0.02)];
-	items.projects.forEach((li, i) => {
-		const b = li.getBoundingClientRect();
-		bands.projects[i * 2] = b.top - r.top - 14;
-		bands.projects[i * 2 + 1] = b.bottom - r.top + 14;
-		place.py[i] = yAt(mid(li), pz[i]);
-		place.ph[i] = half(b.height);
-	});
-	items.resume.forEach((li, j) => {
-		const b = li.getBoundingClientRect();
-		bands.resume[j * 2] = b.top - r.top - 7;
-		bands.resume[j * 2 + 1] = b.bottom - r.top + 7;
-		place.ry[j] = yAt(mid(li), zAt(0.32 - 0.16 * j, -0.2 + 0.1 * j));
-		place.rh[j] = half(b.height);
-	});
-	// the sheet's middle (it rises about 0.45 above its base) by the words
-	place.wy = yAt(mid(panels[1]), 0) - 0.42;
-	place.ringY = yAt(mid(panels[3]), 0);
-
-	const m = 0.6;
-	place.span[0][0] = place.py[2] - place.ph[2] - m;
-	place.span[0][1] = place.py[0] + place.ph[0] + m;
-	place.span[1][0] = place.wy - 0.2;
-	place.span[1][1] = place.wy + 1.15;
-	place.span[2][0] = place.ry[4] - place.rh[4] - m;
-	place.span[2][1] = place.ry[0] + place.rh[0] + m;
-	place.span[3][0] = place.ringY - 0.8;
-	place.span[3][1] = place.ringY + 0.8;
-	dirty = true;
-}
-
-function measure() {
-	if (!renderer) return;
-	const r = canvas.getBoundingClientRect();
-	cssW = r.width;
-	cssH = r.height;
-	const dpr = Math.min(2, devicePixelRatio || 1);
-	const phone = stacked.matches;
-	renderer.resize(cssW, cssH, dpr, phone ? 5 : 6, phone ? 9 : 10);
-	view.dpr = dpr;
-	view.cx = cssW * 0.5;
-	// the slabs span a little under 1.5 units; leave room for the drift
-	view.pxu = cssW / (phone ? 2.1 : 2.05);
-	view.depth = phone ? 0.5 : 0.3;
-	// a phone's narrow strip is looked at from higher, so the tops show
-	const e = phone ? 0.56 : 0.4;
-	a.elevT += e - ELEV;
-	a.elev += e - ELEV;
-	ELEV = e;
-	fit();
-	wake();
-}
-if (renderer) {
-	new ResizeObserver(measure).observe(canvas);
-	new ResizeObserver(fit).observe(panels[0].parentElement);
-	// a zoom or a move to another screen changes the pixel ratio, not the box
-	addEventListener('resize', measure);
-	document.fonts?.ready.then(fit);
-}
-
-function pick(y) {
-	const b = bands[section];
-	if (!b) return -1;
-	for (let i = 0; i < b.length / 2; i++) if (y >= b[i * 2] && y <= b[i * 2 + 1]) return i;
-	return -1;
-}
-
-// ---- turning it by hand ---------------------------------------------------
-
-let lastX = 0;
-let lastT = 0;
-let downX = 0;
-let moved = false;
-canvas.addEventListener('pointerdown', (e) => {
-	if (e.button !== 0) return;
-	dragging = true;
-	moved = false;
-	downX = lastX = e.clientX;
-	lastT = e.timeStamp;
-	a.vel = 0;
-	canvas.setPointerCapture(e.pointerId);
-	canvas.classList.add('dragging');
-	wake();
-});
-canvas.addEventListener('pointermove', (e) => {
-	if (!dragging) {
-		// with a mouse, the part under the pointer answers like its words do
-		if (e.pointerType === 'mouse') setFocus(pick(e.clientY + scrollY - top));
+document.addEventListener('click', (e) => {
+	const t = e.target;
+	if (!(t instanceof Element)) return;
+	const hit = t.closest('.row, .slot');
+	if (hit) {
+		const i = Number(hit.closest('.item').dataset.i);
+		setOpen(open === i ? -1 : i);
 		return;
 	}
-	const dx = e.clientX - lastX;
-	const dt = Math.max(8, e.timeStamp - lastT) / 1000;
-	lastX = e.clientX;
-	lastT = e.timeStamp;
-	if (Math.abs(e.clientX - downX) > 6) moved = true;
-	const turn = dx * 0.0085;
-	a.yaw += turn;
-	a.vel = a.vel * 0.4 + (turn / dt) * 0.6;
-	dirty = true;
+	if (open >= 0 && !items[open].li.contains(t)) setOpen(-1);
 });
-canvas.addEventListener('pointerleave', (e) => {
-	if (!dragging && e.pointerType === 'mouse') setFocus(-1);
+document.addEventListener('keydown', (e) => {
+	if (e.key !== 'Escape' || open < 0) return;
+	const it = items[open];
+	const inside = it.li.contains(document.activeElement);
+	setOpen(-1);
+	if (inside) it.btn.focus();
 });
-function release(e) {
-	if (!dragging) return;
-	dragging = false;
-	canvas.classList.remove('dragging');
-	if (e.timeStamp - lastT > 80) a.vel = 0;
-	if (!moved) {
-		// a tap on a slab or a step picks out its words (a mouse does that by
-		// hovering already)
-		if (e.type === 'pointerup' && e.pointerType !== 'mouse') {
-			const i = pick(e.clientY + scrollY - top);
-			setFocus(i === focus ? -1 : i);
-		}
-		a.vel = 0;
+for (const it of items) {
+	for (const el of [it.btn, it.slot]) {
+		el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && setPeek(it.i));
+		el.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && setPeek(-1));
+	}
+	it.btn.addEventListener('focus', () => it.btn.matches(':focus-visible') && setPeek(it.i));
+	it.btn.addEventListener('blur', () => peek === it.i && setPeek(-1));
+}
+
+// ---- the light follows the pointer -------------------------------------------
+
+addEventListener(
+	'pointermove',
+	(e) => {
+		if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+		ptr.tx = e.clientX;
+		ptr.ty = e.clientY;
+		ptr.last = performance.now();
 		wake();
-		return;
+	},
+	{ passive: true },
+);
+const onTouch = (e) => {
+	const t = e.touches[0];
+	if (!t) return;
+	ptr.tx = t.clientX;
+	ptr.ty = t.clientY;
+	ptr.last = performance.now();
+	wake();
+};
+addEventListener('touchstart', onTouch, { passive: true });
+addEventListener('touchmove', onTouch, { passive: true });
+
+// ---- fitting the parts to the words --------------------------------------------
+
+/** Where every slot is on the page. Reads the layout, so it runs when the
+ * layout changes (a resize, a drawer opening), never per frame. */
+function measure() {
+	const sx = scrollX;
+	const sy = scrollY;
+	for (const it of items) {
+		const b = it.slot.getBoundingClientRect();
+		it.x = b.left + sx;
+		it.y = b.top + sy;
+		it.w = b.width;
+		it.h = b.height;
 	}
-	// turned far enough, or flicked: on to the next section, the way it turns
-	const off = a.yaw - a.rest;
-	const v = a.vel;
-	a.vel = 0;
-	if (Math.abs(off) > 0.55 || Math.abs(v) > 2.4) {
-		const d = (Math.abs(off) > 0.55 ? off : v) < 0 ? 1 : -1;
-		const i = SECTIONS.indexOf(section);
-		select(SECTIONS[(i + d + 4) % 4], { dir: d });
-	}
-	if (reduce.matches) a.yaw = a.rest;
+	geo.row = items[0].btn.getBoundingClientRect().height;
+	dirty = true;
+}
+
+/** Moves the canvas so it covers the window and a margin either side, on a
+ * whole number of cells, so the characters stay put on the page. */
+function place(sy, force) {
+	const vh = geo.vh;
+	const hCss = geo.H / geo.dpr;
+	if (!force && sy >= geo.top + 0.06 * vh && sy + innerHeight <= geo.top + hCss - 0.06 * vh) return false;
+	const step = geo.ch / geo.dpr;
+	geo.top = Math.round((sy - MARGIN * vh) / step) * step;
+	canvas.style.transform = `translate3d(${geo.left}px,${geo.top}px,0)`;
+	return true;
+}
+
+function resize() {
+	if (!renderer) return;
+	measure();
+	const dpr = Math.min(2, devicePixelRatio || 1);
+	const phone = phoneQ.matches;
+	geo.dpr = dpr;
+	geo.cw = Math.max(3, Math.round((phone ? 5 : 5.5) * dpr));
+	geo.ch = Math.max(6, Math.round((phone ? 9 : 10) * dpr));
+	// a phone's toolbar coming and going changes the window's height by a
+	// little: keep the tallest seen, so the canvas is not rebuilt for it
+	geo.vh = Math.max(geo.vh * (Math.abs(innerWidth - (geo.lastW || 0)) < 1 ? 1 : 0), innerHeight);
+	geo.lastW = innerWidth;
+	const it0 = items[0];
+	const bleed = 30;
+	geo.left = Math.floor((it0.x - bleed) * dpr) / dpr;
+	const W = Math.ceil(((it0.w + 2 * bleed) * dpr) / geo.cw) * geo.cw;
+	const H = Math.ceil((geo.vh * (1 + 2 * MARGIN) * dpr) / geo.ch) * geo.ch;
+	geo.W = W;
+	geo.H = H;
+	renderer.resize(W, H, geo.cw, geo.ch);
+	canvas.style.width = `${W / dpr}px`;
+	canvas.style.height = `${H / dpr}px`;
+	// the biggest part that fits every slot, with air above and below
+	geo.pxu = Math.min((it0.w * 0.9) / 2.0, (geo.row * 0.7) / 0.86);
+	place(scrollY, true);
 	wake();
 }
-canvas.addEventListener('pointerup', release);
-canvas.addEventListener('pointercancel', release);
 
-// with a mouse, the object leans a little towards the pointer
-addEventListener('pointermove', (e) => {
-	if (e.pointerType !== 'mouse' || dragging || reduce.matches || !hover.matches) return;
-	const x = e.clientX / innerWidth - 0.5;
-	const y = e.clientY / innerHeight - 0.5;
-	a.tiltT = x * 0.2;
-	a.elevT = ELEV + y * 0.06;
-	wake();
-});
-addEventListener('keydown', (e) => {
-	if (e.target.closest?.('[role="tablist"], a, button, input, textarea')) return;
-	if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-	const i = SECTIONS.indexOf(section);
-	const d = e.key === 'ArrowRight' ? 1 : -1;
-	select(SECTIONS[(i + d + 4) % 4], { dir: d });
-});
+if (renderer) {
+	new ResizeObserver(() => {
+		measure();
+		wake();
+	}).observe(document.body);
+	addEventListener('resize', resize);
+	document.fonts?.ready.then(resize);
+	resize();
+	// on arrival, the parts in view settle one after another
+	const t0 = performance.now() + 120;
+	let k = 0;
+	for (const it of items) {
+		const y = it.y + it.h / 2 - scrollY;
+		if (y > -it.h && y < innerHeight) it.born = t0 + 90 * k++;
+	}
+}
 
-// ---- loop ----------------------------------------------------------------
+// ---- motion ----------------------------------------------------------------
+
+/** A critically damped spring towards `to`; returns whether it still moves. */
+function spring(it, key, vel, to, w, dt) {
+	const x = it[key] - to;
+	const vv = it[vel];
+	const e = Math.exp(-w * dt);
+	const nx = (x + (vv + w * x) * dt) * e;
+	const nv = (vv - w * (vv + w * x) * dt) * e;
+	if (Math.abs(nx) < 5e-4 && Math.abs(nv) < 5e-3) {
+		it[key] = to;
+		it[vel] = 0;
+		return false;
+	}
+	it[key] = to + nx;
+	it[vel] = nv;
+	return true;
+}
+
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const smooth = (x) => x * x * (3 - 2 * x);
 
 let raf = 0;
 let last = 0;
 let lastDraw = 0;
+let lastSy = -1;
 let visible = !document.hidden;
-let inView = true;
 
-const ease = (dt, tau) => 1 - Math.exp(-dt / tau);
-
-/** Advances everything by dt. Returns true while something you set off is
- * still moving (the idle drift alone does not count). */
-function step(dt) {
-	const still = reduce.matches;
-	let busy = dragging;
-
-	// the turn: settles on its rest, plus a slow drift either way
-	if (!still) a.t += dt;
-	const drift = still ? 0 : SWAY * Math.sin((a.t * 2 * PI) / SWAY_T);
-	if (!dragging) {
-		const goal = a.rest + drift;
-		a.yaw += (goal - a.yaw) * (still ? 1 : ease(dt, 0.5));
-		if (Math.abs(goal - a.yaw) > 0.003) busy = true;
-	}
-	const kt = still ? 1 : ease(dt, 0.6);
-	a.tilt += (a.tiltT - a.tilt) * kt;
-	a.elev += (a.elevT - a.elev) * kt;
-	if (Math.abs(a.tiltT - a.tilt) > 0.0005 || Math.abs(a.elevT - a.elev) > 0.0005) busy = true;
-
-	// the shape: weights ease to the chosen section's
-	const want = SECTIONS.indexOf(section);
-	const kw = still ? 1 : ease(dt, 0.36);
-	let sum = 0;
-	for (let i = 0; i < 4; i++) {
-		const t = i === want ? 1 : 0;
-		a.w[i] += (t - a.w[i]) * kw;
-		if (a.w[i] < 0.002) a.w[i] = 0;
-		if (Math.abs(t - a.w[i]) > 0.002) busy = true;
-		sum += a.w[i];
-	}
-	let dom = 0;
-	let y0 = 1e9;
-	let y1 = -1e9;
-	for (let i = 0; i < 4; i++) {
-		a.w[i] /= sum;
-		if (a.w[i] > a.w[dom]) dom = i;
-		if (a.w[i] > 0) {
-			y0 = Math.min(y0, place.span[i][0]);
-			y1 = Math.max(y1, place.span[i][1]);
-		}
-	}
-
-	// the slid-out part: the old one settles before the new one moves
-	const kl = still ? 1 : ease(dt, 0.16);
-	if (a.shown !== focus) {
-		a.lift += (0 - a.lift) * kl;
-		if (a.lift < 0.02 || still) {
-			a.lift = 0;
-			a.shown = focus;
-		}
-		busy = true;
-	} else {
-		const t = focus >= 0 ? 1 : 0;
-		a.lift += (t - a.lift) * kl;
-		if (Math.abs(t - a.lift) > 0.003) busy = true;
-		else a.lift = t;
-	}
-
-	const yaw = a.yaw + a.tilt;
-	view.yaw = yaw;
-	view.elev = a.elev;
-	view.w0 = a.w[0];
-	view.w1 = a.w[1];
-	view.w2 = a.w[2];
-	view.w3 = a.w[3];
-	view.dom = dom;
-	view.focus = dom === want ? a.shown : -1;
-	view.lift = a.lift;
-	// "towards the words" is screen left: world -x, in object space
-	view.slideX = -Math.cos(yaw);
-	view.slideZ = -Math.sin(yaw);
-	view.wy = place.wy;
-	view.ringY = place.ringY;
-	view.bound[1] = y0;
-	view.bound[2] = y1;
-	return busy;
-}
-
-function loop(now) {
+function frame(now) {
 	raf = 0;
-	if (!visible || !inView || !renderer) return;
+	if (!visible || !renderer) return;
 	const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016);
 	last = now;
-	const busy = step(dt);
-	// the idle drift moves a fraction of a cell a frame: 15 frames a second is
-	// plenty; motion you cause gets every frame
-	if (dirty || busy || (!reduce.matches && now - lastDraw > 64)) {
-		renderer.render(view);
+	const still = reduce.matches;
+	const sy = scrollY;
+	const vh = innerHeight;
+	let busy = false;
+	let moved = place(sy, false);
+	if (sy !== lastSy) {
+		moved = true;
+		lastSy = sy;
+	}
+
+	// the light: towards the pointer; on a touch screen left alone, a slow drift
+	let drifting = false;
+	if (!still) {
+		ptr.t += dt;
+		if (touchFirst.matches && now - ptr.last > 2600) {
+			drifting = true;
+			ptr.tx = innerWidth * (0.32 + 0.2 * Math.sin(ptr.t / 7.1));
+			ptr.ty = vh * (0.45 + 0.3 * Math.sin(ptr.t / 10.3 + 1.1));
+		}
+		const k = 1 - Math.exp(-dt / (drifting ? 1.2 : 0.5));
+		ptr.x += (ptr.tx - ptr.x) * k;
+		ptr.y += (ptr.ty - ptr.y) * k;
+		if (Math.abs(ptr.tx - ptr.x) + Math.abs(ptr.ty - ptr.y) > 0.5) busy = true;
+	}
+
+	for (const it of items) {
+		// settled once its row is well up into the window
+		const cy = it.y + geo.row / 2 - sy;
+		let to = 1;
+		if (!still) to = now < it.born ? 0 : clamp((vh * 0.98 - cy) / (vh * 0.24), 0, 1);
+		if (still) {
+			it.p = to;
+			it.pv = 0;
+		} else if (spring(it, 'p', 'pv', to, 9, dt)) busy = true;
+
+		const lt = open === it.i ? 1 : peek === it.i ? 0.14 : 0;
+		if (still) {
+			it.lift = lt;
+			it.lv = 0;
+		} else if (spring(it, 'lift', 'lv', lt, 10, dt)) busy = true;
+	}
+
+	// the drift alone moves the light a fraction of a cell a frame: 20 frames a
+	// second is plenty for it; anything you set moving gets every frame
+	if (dirty || moved || busy || (drifting && now - lastDraw > 50)) {
+		draw(sy, vh);
 		lastDraw = now;
 		dirty = false;
 	}
-	if (!reduce.matches || busy) raf = requestAnimationFrame(loop);
+	if (busy || drifting) raf = requestAnimationFrame(frame);
 	else last = 0;
+}
+
+function draw(sy, vh) {
+	const still = reduce.matches;
+	const dpr = geo.dpr;
+	const hCss = geo.H / dpr;
+	const focal = geo.pxu * dpr * D;
+	v.focal = focal;
+	renderer.begin();
+	for (const it of items) {
+		const e = smooth(clamp(it.p, 0, 1));
+		const lift = clamp(it.lift, 0, 1.2);
+		const pxu = geo.pxu;
+		// the middle of its slot (which reaches down beside the details once
+		// open), on the canvas, css px
+		const cxCss = it.x + it.w / 2 - geo.left;
+		const cyCss = it.y + it.h / 2 - geo.top;
+		const reach = it.r * pxu * 1.35 + 12;
+		if (cyCss + reach < 0 || cyCss - reach > hCss) continue;
+		if (e < 0.002) continue;
+
+		// the camera rises for a part low on the screen, as your eye would
+		const onScreen = (it.y + it.h / 2 - sy) / vh;
+		let elev = still ? ELEV : ELEV + 0.26 * clamp(onScreen - 0.42, -0.55, 0.6);
+		elev += (0.14 - elev) * Math.min(1, lift);
+		const yaw = (YAW + it.twist + (1 - e) * SETTLE_TURN) * (1 - Math.min(1, lift));
+		const tilt = -0.32 * Math.min(1, lift);
+		const cyw = Math.cos(yaw);
+		const syw = Math.sin(yaw);
+		const cp = Math.cos(tilt);
+		const sp = Math.sin(tilt);
+		// world -> object: tilt back, then turn back (column-major)
+		const o = v.obj;
+		o[0] = cyw; o[1] = sp * syw; o[2] = cp * syw;
+		o[3] = 0; o[4] = cp; o[5] = -sp;
+		o[6] = -syw; o[7] = sp * cyw; o[8] = cp * cyw;
+
+		v.tx = 0;
+		v.ty = -(1 - e) * RISE;
+		v.tz = lift * PULL;
+		v.cx = cxCss * dpr;
+		v.cy = (hCss - cyCss) * dpr;
+		v.elev = elev;
+		v.kind = it.kind;
+		v.size = it.size;
+		v.r = it.r;
+
+		// the light leans towards the pointer, seen from this part
+		let lx = -0.5;
+		let ly = 0.8;
+		let lz = 0.5;
+		if (!still) {
+			const px = clamp((ptr.x - (it.x + it.w / 2 - scrollX)) / vh, -0.9, 0.9);
+			const py = clamp((it.y + it.h / 2 - sy - ptr.y) / vh, -0.9, 0.9);
+			lx += 0.75 * px;
+			ly += 0.6 * py;
+		}
+		const ln = 1 / Math.hypot(lx, ly, lz);
+		v.lx = lx * ln;
+		v.ly = ly * ln;
+		v.lz = lz * ln;
+
+		v.bright = (0.08 + 0.92 * e) * (1 + 0.1 * Math.min(1, lift));
+		v.accent = open === it.i ? Math.min(1, lift * 1.4) : 0;
+
+		// its box: the bounding sphere, projected generously
+		const rPx = (it.r * focal) / (D - it.r - PULL) + 2 * geo.cw;
+		const cyPx = v.cy + v.ty * pxu * dpr - 0.15 * pxu * dpr;
+		v.bx0 = v.cx - rPx;
+		v.bx1 = v.cx + rPx;
+		v.by0 = cyPx - rPx;
+		v.by1 = cyPx + rPx;
+		renderer.part(v);
+	}
+	renderer.present();
 }
 
 function wake() {
 	dirty = true;
-	if (!raf && visible && inView && renderer) raf = requestAnimationFrame(loop);
+	if (!raf && visible && renderer) raf = requestAnimationFrame(frame);
 }
 
+addEventListener('scroll', () => {
+	if (!raf && visible && renderer) raf = requestAnimationFrame(frame);
+}, { passive: true });
 document.addEventListener('visibilitychange', () => {
 	visible = !document.hidden;
 	if (!visible && raf) {
@@ -449,14 +436,10 @@ document.addEventListener('visibilitychange', () => {
 		raf = 0;
 	}
 	last = 0;
+	if (visible) wake();
+});
+reduce.addEventListener('change', () => {
+	if (reduce.matches) restPointer();
 	wake();
 });
-if (renderer) {
-	new IntersectionObserver((entries) => {
-		inView = entries[entries.length - 1].isIntersecting;
-		last = 0;
-		wake();
-	}).observe(canvas);
-}
-reduce.addEventListener('change', wake);
 wake();

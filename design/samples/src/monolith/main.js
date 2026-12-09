@@ -1113,7 +1113,10 @@ function release(e) {
 		omega = still ? 0 : fling;
 		const ahead = theta + fling * 0.24;
 		const start = Math.round(dragTheta0 / Q) * Q;
-		target = Math.max(start - 2 * Q, Math.min(start + 2 * Q, Math.round(ahead / Q) * Q));
+		let steps = Math.round((ahead - start) / Q);
+		// a deliberate push a third of the way round is enough to bring the next side on
+		if (!steps && Math.abs(ahead - start) > Q * 0.3) steps = Math.sign(ahead - start);
+		target = start + Math.max(-2, Math.min(2, steps)) * Q;
 		if (still) theta = target;
 		setFront(idx(target), true);
 		touch();
